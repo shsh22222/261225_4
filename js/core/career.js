@@ -29,6 +29,7 @@ export function newCareer(o) { // {name, pos, bats, throws, type, slot, face}
   const hero = { id: uid('h'), name: o.name, given: '', pos: o.pos, bats: o.bats, throws: o.throws, num: o.num || r.int(1, 18), bat, skills: [], face: o.face || makeFace(r), form: 0, made: true };
   if (P) { hero.pit = { vel: 128, ctl: r.int(28, 34), sta: r.int(30, 36), pitches: [{ t: 'FA', lv: 4 }, { t: 'SL', lv: 1 }] }; hero.role = 'SP'; hero.slot = o.slot || 'over'; }
   const c = { v: 1, seed: r.s, t: 0, hero, P, hp: 90, mood: 1, hurt: 0, scout: 0, bond: Object.fromEntries(Object.keys(MATES).map(k => [k, 10])), lv: {}, men: 10, got: {}, place: {}, log: [], ev: null, res: [], done: null, brk: 'SL' };
+  if (o.plus) { if (P) { hero.pit.ctl += o.plus; hero.pit.sta += o.plus; } else for (const [k] of BAT_KEYS) bat[k] += o.plus; } // 挑戦状の星のごほうび
   const ty = TYPES[P ? 'P' : 'B'][o.type]; if (ty) for (const k in ty[1]) grow(c, k, ty[1][k]); place(c); return c;
 }
 const rng = c => { const r = new RNG(c.seed); r.done = () => { c.seed = r.s; }; return r; };

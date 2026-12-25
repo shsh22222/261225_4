@@ -96,9 +96,10 @@ export class Stadium {
     const arcAt = t => { const f = t * N, i = Math.min(N - 1, Math.floor(f)); return lerp(arc[i], arc[i + 1], f - i); };
     // フェンス: 架空の広告
     const ads = [['カットバセ製菓', '#fff', '#d7263d'], ['ナイン電機', '#ffe03a', '#123a8c'], ['まんぷく食堂', '#fff', '#e2711d'], ['白球タイムズ', '#123', '#f3efe2'], ['みなと銀行', '#fff', '#0b7a75'], ['ホームラン飴', '#d7263d', '#ffe9a8'], ['七回ビール', '#fff', '#2a1a5e'], ['はやて急行', '#fff', '#1577c2']];
-    const fc = cnv(2048, 64, (x, w, h) => { ads.forEach(([s, a, b], i) => { x.fillStyle = b; x.fillRect(i * 256, 0, 256, h); x.fillStyle = a; x.font = `38px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(s, i * 256 + 128, 35, 236); }); x.fillStyle = '#ffd21f'; x.fillRect(0, 0, w, 5); });
+    const fc = cnv(4096, 128, (x, w, h) => { ads.forEach(([s, a, b], i) => { x.fillStyle = b; x.fillRect(i * 512, 0, 512, h); x.fillStyle = a; x.font = `76px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(s, i * 512 + 256, 70, 472); }); x.fillStyle = '#ffd21f'; x.fillRect(0, 0, w, 10); });
     const ft = tex(fc, true), k = 1 / 128;
     const fence = new THREE.Mesh(this.ring(N, (th, t) => { const R = wallR(st, th), h = H(th), u = arcAt(t) * k; return [[R, 0, u, 0], [R, h, u, 1], [R + .5, h, u, .98]]; }), new THREE.MeshLambertMaterial({ map: ft, side: THREE.DoubleSide })); this.g.add(fence);
+    { const hw = .075, R = wallR(st, hw) - .08, h = st.wall + .02, pad = new THREE.Mesh(new THREE.CylinderGeometry(R, R, h, 8, 1, true, Math.PI - hw, hw * 2), new THREE.MeshLambertMaterial({ color: '#1c4632', side: THREE.DoubleSide })); pad.position.y = h / 2; this.g.add(pad); } // 投手の背後は無地にして球を見やすく
     // スタンド: 段々のしま模様
     const sc = cnv(512, 256, (x, w, h) => { x.fillStyle = T.night ? '#5a6480' : '#aab4bd'; x.fillRect(0, 0, w, h); for (let i = 0; i < 16; i++) { x.fillStyle = `rgba(20,25,45,${i % 2 ? .20 : .05})`; x.fillRect(0, i * 16, w, 7); } x.fillStyle = T.night ? '#8b94ad' : '#dfe4e6'; for (let i = 0; i < 4; i++) x.fillRect(i * 128, 0, 7, h); });
     const stT = tex(sc, true), sm = new THREE.MeshLambertMaterial({ map: stT, side: THREE.DoubleSide });
@@ -157,6 +158,7 @@ export class Stadium {
   }
   cheer(v, hold = 2) { this.target = Math.max(v, this.target); this.hold = hold; }
   update(dt) { this.u.uT.value += dt; if (this.hold > 0) this.hold -= dt; else this.target = lerp(this.target, this.base || .14, 1 - Math.exp(-dt * .8)); this.excite = lerp(this.excite, this.target, 1 - Math.exp(-dt * 5)); this.u.uEx.value = this.excite; }
-  dispose() { this.g.traverse(o => { o.geometry?.dispose?.(); if (o.material) { o.material.map?.dispose?.(); o.material.dispose?.(); } }); this.sun.shadow.map?.dispose(); }
+  dispose() { const kill = t => { if (!t) return; t.dispose(); if (t.image?.getContext) t.image.width = t.image.height = 0; }; // iOSはcanvasの総量に上限がある
+    this.g.traverse(o => { o.geometry?.dispose?.(); if (o.material) { kill(o.material.map); kill(o.material.uniforms?.map?.value); o.material.dispose?.(); } }); this.sun.shadow.map?.dispose(); }
 }
 function mix(a, b, t) { return '#' + new THREE.Color(a).lerp(new THREE.Color(b), t).getHexString(); }

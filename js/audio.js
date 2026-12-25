@@ -14,7 +14,7 @@ const BGM = { bpm: 112, ch: ['F3 A3 C4 E4', 'G3 B3 D4 F4', 'E3 G3 B3 D4', 'A3 C4
 export class Sound {
   constructor(set) { this.set = set; this.cr = .1; }
   init() {
-    if (this.c) { if (this.c.state === 'suspended') this.c.resume(); return; }
+    if (this.c) { if (this.c.state !== 'running') this.c.resume()?.catch?.(() => { }); return; }
     const A = window.AudioContext || window.webkitAudioContext; if (!A) return; let c; try { c = this.c = new A(); } catch { return; }
     this.master = c.createGain(); const cmp = c.createDynamicsCompressor(); cmp.threshold.value = -14; cmp.ratio.value = 5; this.master.connect(cmp).connect(c.destination);
     this.se = c.createGain(); this.mu = c.createGain(); this.cg = c.createGain(); for (const g of [this.se, this.mu, this.cg]) g.connect(this.master); this.vol();

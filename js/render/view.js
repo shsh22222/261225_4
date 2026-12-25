@@ -18,12 +18,12 @@ export class World {
     this.cp = v3(); this.cl = v3(); this.tp = v3(); this.tl = v3(); this.fov = 30; this.tf = 30; this.k = 6; this.shake = 0; this.t = 0; this.v = v3();
     this.parts = []; this.trail = []; this.slow = 0;
     const bc = document.createElement('canvas'); bc.width = 128; bc.height = 64; const x = bc.getContext('2d'); x.fillStyle = '#fffdf6'; x.fillRect(0, 0, 128, 64); x.strokeStyle = '#d3242f'; x.lineWidth = 4; for (const o of [0, 64]) { x.beginPath(); x.arc(32 + o, o ? 64 : 0, 27, 0, 7); x.stroke(); }
-    this.ball = new THREE.Mesh(new THREE.SphereGeometry(.037, 16, 12), new THREE.MeshLambertMaterial({ map: new THREE.CanvasTexture(bc), emissive: 0x666660 })); this.ball.material.map.colorSpace = THREE.SRGBColorSpace; this.scene.add(this.ball);
+    this.ball = new THREE.Mesh(new THREE.SphereGeometry(.037, 16, 12), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(bc) })); this.ball.material.map.colorSpace = THREE.SRGBColorSpace; { const o = new THREE.Mesh(this.ball.geometry, new THREE.MeshBasicMaterial({ color: 0x141d33, side: THREE.BackSide })); o.scale.setScalar(1.22); this.ball.add(o); } this.scene.add(this.ball);
     this.bsh = new THREE.Mesh(new THREE.CircleGeometry(1, 16), new THREE.MeshBasicMaterial({ color: 0x0a1408, transparent: true, opacity: .42, depthWrite: false })); this.bsh.rotation.x = -Math.PI / 2; this.scene.add(this.bsh);
     this.figs = {}; this.runners = []; this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(cv.parentElement); this.resize();
   }
   resize() {
-    const p = this.cv.parentElement, W = p.clientWidth || innerWidth, H = p.clientHeight || innerHeight, q = this.set.quality, d = Math.min(devicePixelRatio || 1, q === 'low' ? 1.25 : q === 'high' ? 2.5 : 2);
+    const p = this.cv.parentElement, W = p.clientWidth || innerWidth, H = p.clientHeight || innerHeight, q = this.set.quality, d = Math.min(devicePixelRatio || 1, this.cap || 9, q === 'low' ? 1.25 : q === 'high' ? 2.5 : 2);
     this.W = W; this.H = H; this.dpr = d; this.r.setPixelRatio(d); this.r.setSize(W, H, false); this.fxc.width = W * Math.min(d, 2); this.fxc.height = H * Math.min(d, 2); this.fd = Math.min(d, 2); this.cam.aspect = W / H; this.cam.updateProjectionMatrix(); this.port = W < H; if (this.lastCam) this.camera(this.lastCam[0], this.lastCam[1], true);
   }
   stadium(st, o) {
@@ -52,7 +52,8 @@ export class World {
   syncPlay(p, dt) {
     const b = p.ball;
     for (const f of p.f) {
-      const g = this.figs[f.pos]; if (!g) continue; g.place(f.x, f.z); const da = Math.atan2(Math.sin(f.face - g.root.rotation.y), Math.cos(f.face - g.root.rotation.y)); g.root.rotation.y += da * (1 - Math.exp(-dt * 14)); const e = p.t - f.actT;
+      const g = this.figs[f.pos]; if (!g) continue; g.place(f.x, f.z); { const z = 1 + clamp((hypot(f.x, f.z) - 38) / 50) * .4; g.root.scale.set(g.mirror ? -z : z, z, z); } // 遠い野手は少し大きく見せる
+      const da = Math.atan2(Math.sin(f.face - g.root.rotation.y), Math.cos(f.face - g.root.rotation.y)); g.root.rotation.y += da * (1 - Math.exp(-dt * 14)); const e = p.t - f.actT;
       if (f.act === 'dive' && e < 1.0) { g.play('dive', { fade: .08 }); g.root.position.y = Math.max(0, Math.sin(clamp(e / .28) * Math.PI) * .28); g.root.rotation.y = f.face; }
       else {
         g.root.position.y = 0;
@@ -86,8 +87,8 @@ export class World {
   camera(name, a = {}, snap = false, k = 6) {
     this.lastCam = [name, a]; const asp = this.W / this.H, P = this.tp, L = this.tl; let f = 30, up = this.port;
     if (name === 'bat') { const h = Math.max(2.75, 1.98 / asp), tan = Math.tan(13 * Math.PI / 180); f = 26; const D = h / (2 * tan); P.set(0, 2.2, D); L.set(0, .78 + h * (up ? .085 : .06), 0); }
-    else if (name === 'pitch') { const h = Math.max(3.8, 2.4 / asp), D = 62; f = 2 * Math.atan(h / 2 / D) * 57.2958; P.set(1.5, 7.4, -D); L.set(0, .78 - h * (up ? .20 : .16), 0); }
-    else if (name === 'field') { const d = hypot(a.x, a.z); f = up ? 45 : 37; P.set(a.x * .40, 12.5 + d * .105 + a.y * .10, 21 - d * .36); L.set(a.x * .9, a.y * .45, a.z * .88 - 3); }
+    else if (name === 'pitch') { const h = Math.max(3.8, 2.4 / asp), D = 62, hud = (78 + (this.safeTop || 0)) / this.H; f = 2 * Math.atan(h / 2 / D) * 57.2958; P.set(1.5, 7.4, -D); L.set(0, up ? Math.max(.78 - h * .135, 1.76 - h * (.5 - hud)) : .78 - h * .16, 0); }
+    else if (name === 'field') { const d = hypot(a.x, a.z); f = up ? clamp(46 - d * .17, 32, 45) : 37; P.set(a.x * .44, 11.5 + d * .085 + a.y * .10, 20 - d * .46); L.set(a.x * .94, a.y * .45 - (up ? d * .02 : 0), a.z * .94); }
     else if (name === 'hr') { f = up ? 44 : 36; P.set(a.x * .18, 5.5 + a.y * .10, 15 + a.z * .32); L.set(a.x * .96, a.y * .9, a.z * .96); }
     else if (name === 'hero') { f = up ? 34 : 28; P.set(a.x + a.dx * a.d, a.h ?? 1.5, a.z + a.dz * a.d); L.set(a.x, a.ly ?? 1.15, a.z); }
     else if (name === 'title') { f = up ? 36 : 27; const s = Math.sin(this.t * .22) * .35; P.set(1.45 + s, 1.0, up ? -5.2 : -5.4); L.set(up ? -.72 : -1.75, up ? .66 : 1.05, 0); }

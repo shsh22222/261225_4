@@ -13,12 +13,12 @@ const swUV = i => [(256 + 32 * (i % 8) + 16) / 512, 1 - (32 * Math.floor(i / 8) 
 
 class Builder {
   constructor() { this.p = []; this.n = []; this.u = []; this.si = []; this.ix = []; this.o = []; }
-  add(geo, bone, col, { pos, rot, scl, uv } = {}) {
+  add(geo, bone, col, { pos, rot, scl, uv, line } = {}) {
     const m = new THREE.Matrix4().compose(V(...(pos || [0, 0, 0])), new THREE.Quaternion().setFromEuler(new THREE.Euler(...(rot || [0, 0, 0]))), V(...(scl || [1, 1, 1])));
     const g = geo.clone().applyMatrix4(m), P = g.attributes.position, N = g.attributes.normal, base = this.p.length / 3, sw = swUV(col);
     for (let i = 0; i < P.count; i++) {
       this.p.push(P.getX(i), P.getY(i), P.getZ(i)); this.n.push(N.getX(i), N.getY(i), N.getZ(i));
-      const q = uv ? uv(P.getX(i), P.getY(i), P.getZ(i), N.getZ(i)) : sw; this.u.push(q[0], q[1]); this.si.push(BI[bone], 0, 0, 0); this.o.push(geo.type === 'CircleGeometry' ? -2 : 1);
+      const q = uv ? uv(P.getX(i), P.getY(i), P.getZ(i), N.getZ(i)) : sw; this.u.push(q[0], q[1]); this.si.push(BI[bone], 0, 0, 0); this.o.push(line ?? (geo.type === 'CircleGeometry' ? -2 : 1));
     }
     const I = g.index; if (I) for (let i = 0; i < I.count; i++) this.ix.push(base + I.getX(i)); else for (let i = 0; i < P.count; i++) this.ix.push(base + i);
     return this;
@@ -30,7 +30,7 @@ class Builder {
   }
 }
 const sph = (r, a = 12, b = 9, ...o) => new THREE.SphereGeometry(r, a, b, ...o);
-const cap = (r, l, s = 8) => new THREE.CapsuleGeometry(r, l, 3, s);
+const cap = (r, l, s = 10) => new THREE.CapsuleGeometry(r, l, 3, s);
 
 const geoCache = {};
 // kind: field(帽子+グラブ) / bat(ヘルメット) / catch(防具) / ump
@@ -41,7 +41,7 @@ function buildGeo(kind) {
   const HC = [0, .225, .01];
   b.add(sph(HR, 20, 16), 'head', C.skin, { pos: HC, scl: [1, 1.02, .96], uv: (x, y) => [(128 + x / HR * 122) / 512, 1 - (128 - (y - HC[1]) / HR * 122) / 512] });
   b.add(sph(.05, 8, 6), 'head', C.skin, { pos: [HR * .98, .2, 0], scl: [.55, 1, .8] }).add(sph(.05, 8, 6), 'head', C.skin, { pos: [-HR * .98, .2, 0], scl: [.55, 1, .8] });
-  b.add(sph(.026, 8, 6), 'head', C.skin, { pos: [0, .19, HR * .985] });
+  b.add(sph(.026, 8, 6), 'head', C.skin, { pos: [0, .19, HR * .985], scl: [1.1, .85, .7], line: -1 });
   b.add(sph(HR * 1.045, 18, 12, Math.PI * .97, Math.PI * 1.06, 0, Math.PI * .72), 'head', C.hair, { pos: [0, .235, -.005] });
   b.add(cap(.05, .03), 'head', C.skin, { pos: [0, -.01, 0] });
   if (kind === 'field' || kind === 'ump') {
@@ -88,7 +88,7 @@ function buildGeo(kind) {
 
 let gradMap;
 const matFor = tex => {
-  if (!gradMap) { gradMap = new THREE.DataTexture(new Uint8Array([150, 205, 255, 255]), 4, 1, THREE.RedFormat); gradMap.minFilter = gradMap.magFilter = THREE.NearestFilter; gradMap.needsUpdate = true; }
+  if (!gradMap) { gradMap = new THREE.DataTexture(Uint8Array.from({ length: 64 }, (_, i) => { const t = Math.min(1, Math.max(0, (i / 63 - .52) / .10)); return 178 + 77 * t * t * (3 - 2 * t); }), 64, 1, THREE.RedFormat); gradMap.minFilter = gradMap.magFilter = THREE.LinearFilter; gradMap.needsUpdate = true; }
   return new THREE.MeshToonMaterial({ map: tex, gradientMap: gradMap });
 };
 const outlineMat = (() => { let m; return () => { if (m) return m; m = new THREE.MeshBasicMaterial({ color: 0x1a1420, side: THREE.BackSide }); m.onBeforeCompile = s => { s.uniforms.uW = m.userData.uW; s.vertexShader = 'uniform float uW; attribute float aO;\n' + s.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = position + normal * uW * aO;'); }; m.userData.uW = { value: .009 }; return m; }; })();
@@ -172,7 +172,7 @@ export class Figure {
     this.tex.needsUpdate = true;
   }
   setMirror(m) { this.mirror = m; this.root.scale.x = m ? -1 : 1; }
-  place(x, z, yaw) { this.root.position.set(x, this.root.position.y, z); if (yaw !== undefined) this.root.rotation.y = yaw; }
+  place(x, z, yaw) { this.root.scale.set(this.mirror ? -1 : 1, 1, 1); this.root.position.set(x, this.root.position.y, z); if (yaw !== undefined) this.root.rotation.y = yaw; }
   play(name, o = {}) { // クリップ再生
     if (this.clip === name && !o.force) return; this.from = clonePose(this.pose); this.fade = o.fade ?? .12; this.fadeT = 0; this.clip = name; this.t = o.at || 0; this.spd = o.speed || 1; this.arg = o; }
   update(dt) {

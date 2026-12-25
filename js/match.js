@@ -20,10 +20,12 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 export class Match {
   constructor(app, o) {
     Object.assign(this, { app, o, g: o.game, w: app.world, snd: app.sound, set: app.set, ph: 'idle', t: 0, mode: 'meet', cx: 0, cy: ZONE.cy, tx: 0, ty: .66, marks: [], ptype: 'FA', auto: false, keys: {}, live: true, hist: [] });
-    this.user = this.g.s.user; this.D = DIFF[this.g.s.diff] || DIFF.normal; this.build(); this.bind();
+    this.lag = .016 + (this.set.lag || 0) / 1000; this.user = this.g.s.user; this.D = DIFF[this.g.s.diff] || DIFF.normal; this.build(); this.bind();
     const s = this.g.s; this.w.stadium(STADIUMS[s.stadium], { time: s.time, home: s.sides[1].team, away: s.sides[0].team }); this.w.S.base = .16; this.snd.stop(); this.snd.crowd(.22);
+    if (this.user >= 0 && ['highlight', 'batter'].includes(o.control)) this.g.s.auto[this.user] = true;
     this.vside = -1;
     if (o.resume || o.noIntro) this.startPA(); else this.intro();
+    if (o.brief) { this.r.auto.hidden = true; this.banner(...o.brief, 'info'); }
   }
   // ---------- 画面部品 ----------
   build() {
@@ -34,7 +36,7 @@ export class Match {
       <svg class="dia" viewBox="0 0 44 36" aria-label="走者"><rect x="17" y="3" width="11" height="11"/><rect x="5" y="15" width="11" height="11"/><rect x="29" y="15" width="11" height="11"/></svg><button class="pause" aria-label="メニュー"><span></span><span></span></button></header>
     <div class="who bat"></div><div class="who pit"></div><p class="say" aria-live="polite"></p>
     <div class="call"></div><div class="spd"></div><div class="fb"></div><div class="banner"><b></b><span></span></div>
-    <div class="ctl cb"><div class="seg" role="group"><button data-m="meet" class="on">ミート</button><button data-m="power">強振</button><button data-m="bunt">バント</button></div><button class="steal">盗塁</button></div>
+    <div class="ctl cb"><div class="aim" role="group" aria-label="ねらい球"><b>ねらい</b><button data-g="f">速い球<small></small></button><button data-g="b">曲がる球<small></small></button></div><div class="seg" role="group"><button data-m="meet" class="on">ミート</button><button data-m="power">強振</button><button data-m="bunt">バント</button></div><button class="steal">盗塁</button></div>
     <div class="ctl cp"><div class="types"></div><button class="throw"><span>長押し</span><b>投げる</b></button></div>
     <div class="ctl cf"><button data-b="2">二塁</button><button data-b="3">三塁</button><button data-b="1">一塁</button><button data-b="4">本塁</button></div>
     <div class="ctl cr"><button data-r="-1">とまれ</button><button data-r="1">すすめ</button></div>
@@ -48,7 +50,7 @@ export class Match {
     const S = this.r.stage, on = (el, ev, f, o) => { el.addEventListener(ev, f, o); (this.off ||= []).push(() => el.removeEventListener(ev, f, o)); };
     on(S, 'pointerdown', e => { e.preventDefault(); this.snd.init(); this.down(e); }); on(window, 'pointermove', e => this.move(e)); on(window, 'pointerup', e => this.up(e)); on(window, 'pointercancel', e => { if (this.drag?.id === e.pointerId) this.drag = null; });
     const tap = (sel, f) => this.el.querySelectorAll(sel).forEach(b => on(b, 'pointerdown', e => { e.preventDefault(); e.stopPropagation(); this.snd.init(); f(b, e); }));
-    tap('.seg button', b => this.setMode(b.dataset.m)); tap('.steal', () => this.reqSteal()); tap('.throw', (b, e) => this.holdStart(e.pointerId)); tap('.pause', () => this.pause());
+    tap('.seg button', b => this.setMode(b.dataset.m)); tap('.steal', () => this.reqSteal()); tap('.aim button', b => this.setAim(b.dataset.g)); tap('.throw', (b, e) => this.holdStart(e.pointerId)); tap('.pause', () => this.pause());
     tap('.cf button', b => { if (this.play) { this.play.userThrow = +b.dataset.b; b.classList.add('hit'); setTimeout(() => b.classList.remove('hit'), 300); this.snd.ui(0); } });
     tap('.cr button', b => { if (this.play) { this.play.push = +b.dataset.r; this.play.pushT = this.play.t + 1.3; b.classList.add('hit'); setTimeout(() => b.classList.remove('hit'), 300); this.snd.ui(0); } });
     tap('.autob', () => this.setAuto(!this.auto)); tap('.card', () => { this.skip = true; }); tap('.feed', () => { this.skip = true; });
@@ -96,32 +98,36 @@ export class Match {
   startPA() {
     if (this.g.s.over) return this.finish();
     const g = this.g; this.marks = []; this.play = null; this.hit = null; this.stealOn = null; this.r.fb.className = 'fb'; this.o.onProgress?.(g);
-    const np = g.manage(); this.mine = this.isMine();
+    const np = g.manage(), ph = !np && g.aiPinch(); this.mine = this.isMine();
     if (!this.mine) return this.startFF();
     if (this.o.control === 'highlight') g.s.hl = (g.s.hl || 0) + 1;
     this.ffN = 0; this.r.feed.classList.remove('on'); this.el.classList.remove('quiet'); this.r.card.className = 'card';
     if (this.o.control === 'pitcher' && !g.s.gear) { g.s.gear = 1; const h = g.def.pit; g.def.st[h] = Math.max(g.def.st[h], .62); } // 終盤を任されたエースは力を取り戻す
     this.view(true); this.hud(); this.cards(); this.newPA = true;
     if (np) { this.banner('投手交代', `${np.name}　${np.throws === 'L' ? '左' : '右'}投げ ${np.pit.vel}km/h`, 'info'); this.say(`マウンドには${np.name}`); this.ph = 'hold'; this.t = 0; this.wait = 1.5; this.next = () => this.enterPre(); return; }
+    if (ph) { this.banner('代打', `${ph.name}　${ph.bats === 'L' ? '左' : '右'}打ち`, 'info'); this.say(`代打、${ph.name}`, true); this.ph = 'hold'; this.t = 0; this.wait = 1.4; this.next = () => this.enterPre(); return; }
     if (this.o.control !== 'full' && this.o.control !== 'watch' || g.risp && g.s.balls + g.s.strikes === 0) this.say(this.situation(), false);
     this.enterPre();
   }
-  situation() { const s = this.g.s, d = s.R[this.g.bi] - s.R[this.g.fi], on = s.bases.map((b, i) => b ? ['一', '二', '三'][i] : '').join(''), base = on === '一二三' ? '満塁' : on ? on.split('').join('・') + '塁' : '走者なし'; return `${s.inning}回${s.top ? '表' : '裏'} ${['無死', '一死', '二死'][s.outs]}${base}　${d === 0 ? '同点' : Math.abs(d) + '点' + (d > 0 ? 'リード' : 'を追う')}`; }
+  situation() { const s = this.g.s, me = this.user < 0 ? this.g.bi : this.user, d = s.R[me] - s.R[1 - me], on = s.bases.map((b, i) => b ? ['一', '二', '三'][i] : '').join(''), base = on === '一二三' ? '満塁' : on ? on.split('').join('・') + '塁' : '走者なし'; return `${s.inning}回${s.top ? '表' : '裏'} ${['無死', '一死', '二死'][s.outs]}${base}　${d === 0 ? '同点' : Math.abs(d) + '点' + (d > 0 ? 'リード' : 'を追う')}`; }
   view(snap) { // 打席まわりの配置
     const g = this.g; if (this.vside !== g.fi || this.vpit !== g.def.pit || this.dirty) { this.w.setDefense(g); this.vside = g.fi; this.vpit = g.def.pit; this.dirty = false; } else this.w.setDefense(g);
     this.w.setBatter(g); this.w.setRunners(g); this.w.hideBall(); this.w.S.focus(0, -8, 14); const pit = this.userPit() || (this.auto && g.fi === this.user && this.o.control !== 'watch'); this.pv = pit;
-    for (const k of ['C', 'U']) this.w.figs[k].root.visible = pit; if (this.w.figs.CF) this.w.figs.CF.root.visible = !pit;
-    this.el.classList.toggle('pv', pit); this.w.camera(pit ? 'pitch' : 'bat', {}, snap); this.chantK = g.off.team.id.length * 3 + g.off.bat; if (this.set.bgm > 0 && !pit) this.snd.chant(this.chantK % 5); else this.snd.stop(); }
+    for (const k of ['C', 'U']) this.w.figs[k].root.visible = pit; if (this.w.figs.CF) this.w.figs.CF.root.visible = false; // 球と重なる中堅手は、打球が飛ぶまで隠す
+    this.el.classList.toggle('pv', pit); this.el.classList.toggle('lh', g.batter.bats === 'L'); this.el.style.setProperty('--rows', Math.ceil(g.pitcher.pit.pitches.length / 2)); this.w.camera(pit ? 'pitch' : 'bat', {}, snap); this.chantK = g.off.team.id.length * 3 + g.off.bat; if (this.set.bgm > 0 && !pit) this.snd.chant(this.chantK % 5); else this.snd.stop(); }
   enterPre() {
-    const g = this.g, s = g.s; this.ph = 'pre'; this.t = 0; this.wait = lerp(.75, 1.25, Math.random()) + (this.newPA ? .4 : 0); this.newPA = false; this.swung = null; this.pitch = null; this.sw = null; this.hold = null; this.relQ = null; this.w.hideBall(); this.w.slow = 0; this.w.parts = this.w.parts.filter(p => p.k === 'conf');
+    const g = this.g, s = g.s; this.ph = 'pre'; this.t = 0; this.wait = this.newPA ? lerp(1.05, 1.5, Math.random()) : lerp(.4, .8, Math.random()); this.newPA = false; this.swung = null; this.pitch = null; this.sw = null; this.hold = null; this.relQ = null; this.w.hideBall(); this.w.slow = 0; this.w.parts = this.w.parts.filter(p => p.k === 'conf');
     this.w.figs.P.play('stand', { fade: .2 }); this.w.figs.P.root.position.set(0, 0, -18.44); this.w.figs.P.root.rotation.y = 0; this.hud(); this.cards(); this.r.spd.className = 'spd';
-    if (this.userBat()) { this.show('cb'); if (!this.drag) { this.cx = 0; this.cy = ZONE.cy; } this.updSteal(); if (this.mode === 'bunt' && s.strikes === 2) this.setMode('meet', true); this.setMode(this.mode, true); if (!this.set.seenBat) this.tip('<b>指でカーソルを動かし、離すとスイング</b><br>指を離していたら、タップでスイング。見送るときは指を置いたまま'); }
-    else if (this.userPit()) { this.show('cp'); this.types(); if (!this.set.seenPit) this.tip('<b>球種をえらび、画面をなぞってコースを決める</b><br>「投げる」を長押しし、輪が重なる瞬間に離すとベストピッチ'); }
+    if (this.userBat()) { this.show('cb'); if (!this.drag) { this.cx = 0; this.cy = ZONE.cy; } this.updSteal(); this.updAim(); if (this.mode === 'bunt' && s.strikes === 2) this.setMode('meet', true); this.setMode(this.mode, true); if ((this.set.seenBat || 0) < 3) this.tip('<b>輪が重なる瞬間に指を離すとスイング</b><br>指をすべらせてカーソルを輪に合わせます。見送るときは指を置いたまま'); }
+    else if (this.userPit()) { if (s.balls + s.strikes === 0) g.buntSign = g.aiBunt(); if (s.strikes === 2) g.buntSign = false; this.show('cp'); this.types(); if ((this.set.seenPit || 0) < 3) this.tip('<b>球種をえらび、画面をなぞってコースを決める</b><br>「投げる」を長押しし、輪が重なる瞬間に離すとベストピッチ'); }
     else { this.show(null); if (s.balls + s.strikes === 0) g.buntSign = g.aiBunt(); if (s.strikes === 2) g.buntSign = false; }
     if (g.stamina < .2 && this.userPit() && !this.tired) { this.tired = true; this.say(this.o.mode === 'career' ? '疲れが見えてきた。ここが踏ん張りどころ' : '投手が疲れています。メニューから交代できます'); }
   }
   setMode(m, q) { this.mode = m; this.el.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.m === m)); if (!q) this.snd.ui(0); const f = this.w.figs.B; if (f && this.ph === 'pre' && this.userBat()) f.play(m === 'bunt' ? 'bunt' : 'stance', { fade: .15 }); }
-  updSteal() { const b = this.g.s.bases, ok = b[0] && !b[1] || b[1] && !b[2]; this.r.steal.classList.toggle('dis', !ok); this.r.steal.classList.toggle('on', !!this.stealOn); }
+  // ねらい球: 当たればミートの範囲が広がり、外れるとせまくなる
+  setAim(g) { if (this.ph !== 'pre' && this.ph !== 'wind') return; this.aim = this.aim === g ? null : g; this.snd.ui(0); this.updAim(); }
+  updAim() { const st = this.g.pst, n = st.np, f = n > 4 ? Math.round((st.fb || 0) / n * 100) : null; this.el.querySelectorAll('.aim button').forEach(b => { b.classList.toggle('on', b.dataset.g === this.aim); b.querySelector('small').textContent = f === null ? '' : (b.dataset.g === 'f' ? f : 100 - f) + '%'; }); this.q('.aim').classList.toggle('off', (this.set.seenBat || 0) < 3); }
+  updSteal() { const b = this.g.s.bases, ok = b[0] && !b[1] || b[1] && !b[2]; this.r.steal.classList.toggle('dis', !ok); if (ok) { const [r0, r1] = this.g.onBase(), h = r1 && !b[2] ? r1 : r0, third = h === r1 && !b[2], p = 1 / (1 + Math.exp(((third ? 87 : 66) - h.bat.spd) / (third ? 12 : 11))); this.r.steal.innerHTML = `盗塁<small>${Math.max(5, Math.round(p * 20) * 5)}%</small>`; } this.r.steal.classList.toggle('on', !!this.stealOn); }
   reqSteal() { if (this.ph !== 'pre' && this.ph !== 'wind') return; const b = this.g.s.bases; if (this.stealOn) this.stealOn = null; else if (b[1] && !b[2]) this.stealOn = [!!b[0], true, false]; else if (b[0] && !b[1]) this.stealOn = [true, false, false]; this.snd.ui(0); this.updSteal(); }
   types() {
     const p = this.g.pitcher, m = p.throws === 'R' ? 1 : -1; if (!p.pit.pitches.some(q => q.t === this.ptype)) this.ptype = 'FA';
@@ -132,7 +138,7 @@ export class Match {
 
   // ---------- 入力 ----------
   down(e) {
-    this.skip = true; if (this.chance && !this.chance.res) return this.diveTap();
+    if (!['pre', 'wind', 'fly', 'foulb', 'play'].includes(this.ph)) this.skip = true; if (this.chance && !this.chance.res) return this.diveTap();
     if (this.userBat()) { if (this.ph === 'fly' && !this.swung) { if (e.pointerType === 'mouse') this.hover(e); return this.swing(); } if (e.pointerType !== 'key') this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, pre: true }; }
     else if (this.canPitch() || this.userPit() && this.ph === 'wind') this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, tm: performance.now(), pit: true };
   }
@@ -148,24 +154,24 @@ export class Match {
     if (d.pit) { if (performance.now() - d.tm < 220 && hypot(e.clientX - d.sx, e.clientY - d.sy) < 9 && this.ph === 'pre') { const b = this.box(), [x, y] = this.w.plateAt(e.clientX - b.left, e.clientY - b.top); if (Math.abs(x) < .75 && y > .05 && y < 1.6) { this.tx = clamp(x, -.52, .52); this.ty = clamp(y, .22, 1.35); this.snd.ui(0); } } return; }
     if (this.userBat() && this.ph === 'fly' && !this.swung) this.swing();
   }
-  holdStart(id) { if (!this.canPitch() || this.hold) return; this.hold = { id }; this.r.thr.classList.add('hit'); this.tip(''); this.set.seenPit = 1; this.app.saveSet(); this.windup({ t: this.ptype, x: this.tx, y: this.ty }); }
+  holdStart(id) { if (!this.canPitch() || this.hold) return; this.hold = { id }; this.r.thr.classList.add('hit'); this.tip(''); if ((this.set.seenPit || 0) < 3) { this.set.seenPit = (this.set.seenPit || 0) + 1; this.app.saveSet(); } this.windup({ t: this.ptype, x: this.tx, y: this.ty }); }
   holdEnd() { if (!this.hold) return; const t = this.t; this.hold = null; this.r.thr.classList.remove('hit'); if (this.ph !== 'wind' || this.relQ) return; const d = Math.abs(t - IDEAL); this.relQ = d < .05 ? 'perfect' : d < .13 ? 'good' : 'bad'; this.snd.gauge(this.relQ); this.callout({ perfect: 'ベストピッチ', good: 'グッド', bad: t < IDEAL ? 'はやい' : 'おそい' }[this.relQ], this.relQ); buzz(this.set, this.relQ === 'perfect' ? 25 : 10); }
 
   // ---------- 投球 ----------
   windup(plan) {
-    this.plan = plan; this.ph = 'wind'; this.t = 0; const P = this.w.figs.P, p = this.g.pitcher; P.play('pitch_' + (p.slot || 'over'), { force: true, fade: .12 }); this.trailOn = false; if (this.userBat()) this.w.figs.P.look = null;
+    this.skip = false; this.plan = plan; this.ph = 'wind'; this.t = 0; const P = this.w.figs.P, p = this.g.pitcher; P.play('pitch_' + (p.slot || 'over'), { force: true, fade: .12 }); this.trailOn = false; if (this.userBat()) this.w.figs.P.look = null;
     if (!this.userBat()) { const a = this.g.aiSteal(); if (a) this.stealOn = a; }
     this.ptsc = this.userBat() ? this.D.ts : this.userPit() ? .92 : .95;
   }
   release() {
     const g = this.g; if (this.userPit()) { this.plan.rel = this.relQ || 'bad'; if (!this.relQ) { this.callout('おそい', 'bad'); this.hold = null; this.r.thr.classList.remove('hit'); } this.plan.x = this.tx; this.plan.y = this.ty; }
-    this.pitch = g.throwPitch(this.plan); this.ph = 'fly'; this.t = 0; this.w.trail.length = 0; this.landed = false; const h = this.w.figs.P.handWorld(true, this.w.tl.clone()); this.h0 = [h.x, h.y, h.z];
+    this.pitch = this.keep || g.throwPitch(this.plan); this.keep = null; this.ph = 'fly'; this.t = 0; this.w.trail.length = 0; this.landed = false; const h = this.w.figs.P.handWorld(true, this.w.tl.clone()); this.h0 = [h.x, h.y, h.z];
     if (!this.userBat()) { this.sw = g.aiSwing(this.pitch, g.bi === this.user ? 1 : this.D.ai); if (this.sw) this.sw.at = Math.max(.12, this.pitch.T + this.sw.dt - LEAD); if (g.buntSign) this.w.figs.B.play('bunt', { fade: .1 }); }
     this.snd.swing();
   }
   swing() {
-    if (this.swung || this.ph !== 'fly') return; const pt = this.pitch, dt = (this.t + LEAD - pt.T - .016 * this.D.ts) / this.D.win, k = this.D.assist, near = hypot(this.cx - pt.tgt[0], this.cy - pt.tgt[1]) < .42;
-    this.sw = { mode: this.mode, dt, cx: near ? lerp(this.cx, pt.tgt[0], k) : this.cx, cy: near ? lerp(this.cy, pt.tgt[1], k) : this.cy, at: this.t, user: true }; this.doSwing(); if (!this.set.seenBat) { this.set.seenBat = 1; this.app.saveSet(); } this.tip('');
+    if (this.swung || this.ph !== 'fly') return; const pt = this.pitch, dt = (this.t + LEAD - pt.T - this.lag * this.D.ts) / this.D.win, k = this.D.assist, near = hypot(this.cx - pt.tgt[0], this.cy - pt.tgt[1]) < .42;
+    this.sw = { mode: this.mode, dt, cx: near ? lerp(this.cx, pt.tgt[0], k) : this.cx, cy: near ? lerp(this.cy, pt.tgt[1], k) : this.cy, at: this.t, user: true, aim: this.aim }; this.doSwing(); if ((this.set.seenBat || 0) < 3) { this.set.seenBat = (this.set.seenBat || 0) + 1; this.app.saveSet(); } this.tip('');
   }
   doSwing() {
     const s = this.sw, g = this.g, pt = this.pitch, b = g.batter, f = this.w.figs.B; this.swung = true; const R = b.bats === 'R' ? 1 : -1, lx = clamp(-s.dt * 6, -.25, .35), lz = .82 + pt.tgt[0] * R;
@@ -255,13 +261,13 @@ export class Match {
     else if (e.type === 'field' || e.type === 'flycatch' || e.type === 'receive') s.mitt(e.type === 'receive' ? .8 : .5);
     else if (e.type === 'throw') { s.swing(); if (e.speed > 143 && e.base > 1) this.say(`${POS_FULL[e.f.pos]}${e.f.player.name}、強肩！`); }
     else if (e.type === 'dive') { w.dust(e.f.x, e.f.z, 14); if (e.ok) { this.callout('ファインプレー', 'perfect'); w.S.cheer(.95, 2); s.cheer(.95, 2); this.fine = e.f; } }
-    else if (e.type === 'error') { this.callout('エラー', 'bad'); this.say(`${POS_FULL[e.f.pos]}がはじいた！`, true); }
+    else if (e.type === 'error') { this.callout('エラー', 'bad'); this.say(POS_FULL[e.f.pos] + (e.wild ? 'の悪送球！' : 'がはじいた！'), true); }
     else if (e.type === 'out' && e.how !== 'fly') { this.callout('アウト', 'st'); s.ump('out'); w.dust(...BASES[e.B % 4], 9); }
     else if (e.type === 'safe' && e.close) { this.callout('セーフ', 'ba'); w.dust(...BASES[e.B % 4], 9); }
     else if (e.type === 'score') { const n = this.play.runs.length; this.callout(n > 1 ? n + '点目！' : 'ホームイン', us ? 'perfect' : 'fo'); s.cheer(.8, 1.6); w.S.cheer(.9, 2); if (us) s.ui(2); }
     else if (e.type === 'chance' && this.uDef && !e.f.down) { this.chance = { at: e.at, f: e.f, fly: e.fly }; }
   }
-  diveTap() { const p = this.play, c = this.chance, d = c.at - p.t; if (d > .55) return; c.res = 'tap'; const ok = Math.abs(d - .04) < .13; p.diveRes = ok ? true : null; if (p.dive && !ok) p.dive.ok = false; this.r.tap.classList.remove('on'); this.snd.gauge(ok ? 'perfect' : 'bad'); buzz(this.set, 20); }
+  diveTap() { const p = this.play, c = this.chance, d = c.at - p.t; if (d > .55) return; c.res = 'tap'; const ok = Math.abs(d - .02) < .05 + c.f.player.bat.fld * .0007; p.diveRes = ok ? true : null; if (p.dive && !ok) p.dive.ok = false; this.r.tap.classList.remove('on'); this.snd.gauge(ok ? 'perfect' : 'bad'); buzz(this.set, 20); }
   endPlay() {
     const g = this.g, p = this.play, b = g.batter; this.chance = null; this.r.tap.classList.remove('on'); this.show(null);
     if (p.dead === 'FOUL') { const o = g.applyPlay(p, this.hit) || {}; this.o1 = o; if (o.pa) this.after1(o); else if (o.call) this.after1(o); this.ph = 'after'; this.t = 0; this.wait = .55; return; }
@@ -284,12 +290,13 @@ export class Match {
   }
   afterCall() { const o = this.o1; if (o?.pa || o?.half || o?.over) return this.advance(o); this.view(false); this.enterPre(); }
   advance(o) {
+    this.o.onPA?.(this.g, o);
     if (this.g.s.over || o?.over) return this.finish(); this.tired = false;
     if (o?.half) return this.change(); if (!o || (!o.pa && o.call !== 'steal') ) { this.view(true); return this.enterPre(); } if (o.call === 'steal' && !this.paDone(o)) { this.view(true); return this.enterPre(); } this.startPA();
   }
   paDone() { return this.g.s.balls + this.g.s.strikes === 0; }
   change() {
-    const s = this.g.s; this.o.onProgress?.(this.g); if (this.o.control === 'highlight' || this.o.control === 'batter' || this.o.control === 'pitcher') return this.startPA();
+    const s = this.g.s; if (this.o.judge) return this.finish(); this.o.onProgress?.(this.g); if (this.o.control === 'highlight' || this.o.control === 'batter' || this.o.control === 'pitcher') return this.startPA();
     this.ph = 'hold'; this.t = 0; this.wait = 2.6; this.next = () => { this.r.card.className = 'card'; this.startPA(); }; this.show(null); this.el.classList.add('quiet'); this.w.hideBall(); this.w.camera('menu', {}, true); this.snd.stop(); this.hud(); this.r.fb.className = 'fb'; this.r.card.innerHTML = `<h3>${s.inning}回${s.top ? '表' : '裏'}　${esc(s.sides[this.g.bi].team.city)}の攻撃</h3>` + this.lineScore() + `<p class="nx">${[0, 1, 2].map(i => { const o = this.g.off.order[(this.g.off.bat + i) % 9]; return `<span>${(this.g.off.bat + i) % 9 + 1} ${esc(this.g.off.team.players[o.pid].name)}</span>`; }).join('')}</p>`; this.r.card.className = 'card on';
   }
   lineScore() { return lineScore(this.g.s); }
@@ -302,13 +309,14 @@ export class Match {
   }
   // ---------- 試合終了 ----------
   finish() {
-    const s = this.g.s; if (this.ph === 'end' || this.ph === 'done') return; this.ph = 'end'; this.t = 0; this.skip = false; this.show(null); this.r.feed.classList.remove('on'); this.r.card.className = 'card'; this.el.classList.add('quiet'); this.hud(); this.w.hideBall(); this.w.trail.length = 0; this.snd.stop(); const wi = s.winner, us = wi === this.user;
-    this.banner(this.user < 0 || wi < 0 ? 'ゲームセット' : us ? '勝利！' : 'ゲームセット', `${s.sides[0].team.abbr} ${s.R[0]} - ${s.R[1]} ${s.sides[1].team.abbr}`, us ? 'hr' : 'info'); this.say('試合終了', true); this.snd.jingle(us || this.user < 0 ? 'win' : 'lose'); this.snd.cheer(us ? 1 : .5, 4); this.w.S.cheer(us ? 1 : .4, 5);
-    const T = s.sides[wi < 0 ? 0 : wi], ps = [T.pit, ...T.order.map(o => o.pid)], w = this.w; w.hideAll(); [...'P C'.split(' '), '1B', '2B', '3B', 'SS', 'LF', 'CF'].forEach((k, i) => { const f = w.fig(k, 'field'); f.setMirror(false); f.key = ''; f.dress({ player: T.team.players[ps[i]], team: T.team, home: wi === 1, mood: wi < 0 ? 'normal' : 'joy' }); const a = (i - 3.5) * .30; f.place(Math.sin(a) * 4.4, -17 + (1 - Math.cos(a)) * 6 - (i % 2) * 1.1, 0); f.play(wi < 0 ? 'stand' : 'joy', { force: true, at: i * .13, fade: 0 }); });
-    w.camera('hero', { x: 0, z: -17.5, dx: 0, dz: 1, d: w.port ? 13 : 9, h: 1.3, ly: w.port ? 1.6 : 1.4 }, true); w.S.focus(0, -17, 9); if (us) w.confetti([T.team.c1, '#fff', '#ffd21f']);
+    const s = this.g.s; if (this.ph === 'end' || this.ph === 'done') return; this.ph = 'end'; this.t = 0; this.el.classList.remove('pv'); this.skip = false; this.show(null); this.r.feed.classList.remove('on'); this.r.card.className = 'card'; this.el.classList.add('quiet'); this.hud(); this.w.hideBall(); this.w.trail.length = 0; this.snd.stop(); for (const k of ['call', 'spd', 'fb']) this.r[k].className = k; const J = this.o.judge?.(this.g), wi = J ? (J.st ? this.user : 1 - this.user) : s.winner, us = wi === this.user, wo = !J && s.walkoff;
+    if (J && !s.over) { s.line[s.top ? 0 : 1].pop(); s.over = true; } const sc = `${s.sides[0].team.abbr} ${s.R[0]} - ${s.R[1]} ${s.sides[1].team.abbr}`; this.banner(J ? (J.st ? '★'.repeat(J.st) : '挑戦失敗') : wo ? (us || this.user < 0 ? 'サヨナラ勝ち' : 'サヨナラ負け') : us ? '勝利！' : 'ゲームセット', J ? J.line : sc, us ? 'hr' : 'info low'); this.say(J ? (J.st ? '挑戦成功' : '挑戦失敗') : wo ? `サヨナラ！　${wo}` : '試合終了', true); this.snd.jingle(us || this.user < 0 ? 'win' : 'lose'); this.snd.cheer(us ? 1 : .5, 4); this.w.S.cheer(us ? 1 : .4, 5);
+    const T = s.sides[wi < 0 ? 0 : wi], ps = [T.pit, ...T.order.map(o => o.pid)], w = this.w; w.hideAll(); [...'P C'.split(' '), '1B', '2B', '3B', 'SS', 'LF', 'CF'].forEach((k, i) => { const f = w.fig(k, 'field'); f.setMirror(false); f.key = ''; f.dress({ player: T.team.players[ps[i]], team: T.team, home: wi === 1, mood: wi < 0 ? 'normal' : 'joy' }); const q = [[0, 0], [-1, .5], [1, .5], [-.5, 1.6], [.5, 1.6], [-1.5, 2], [1.5, 2], [0, 2.7]][i]; f.place(q[0] * (w.port ? .98 : 1.35), -16 - q[1], -q[0] * .12); f.play(wi < 0 ? 'stand' : 'joy', { force: true, at: i * .13, fade: 0 }); });
+    w.camera('hero', { x: 0, z: -17, dx: 0, dz: 1, d: w.port ? 9.6 : 9, h: 1.9, ly: w.port ? .75 : 1.4 }, true); w.S.focus(0, -17, 9); if (us) w.confetti([T.team.c1, '#fff', '#ffd21f']);
   }
   pause() { if (this.ph === 'end' || this.ph === 'done' || this.paused) return; this.paused = true; this.snd.ui(1); this.app.pauseMenu(this); }
-  resume() { this.paused = false; this.D = DIFF[this.g.s.diff]; this.dirty = true; this.cards(); if (this.ph === 'pre') { this.view(true); this.enterPre(); } }
+  resume() { this.paused = false; this.D = DIFF[this.g.s.diff]; this.dirty = true; this.cards(); if (this.ph === 'pre' || this.ph === 'wind' && this.userPit()) { this.hold = null; this.r.thr.classList.remove('hit'); this.view(true); this.enterPre(); }
+    else if (this.userBat() && !this.swung && (this.ph === 'wind' || this.ph === 'fly')) { if (this.ph === 'fly') this.keep = this.pitch; this.drag = null; this.w.hideBall(); this.windup(this.plan); } } // 停止中に来ていた球は投球動作から見せ直す
 
   // ---------- 2Dオーバーレイ ----------
   draw(x) {
@@ -318,8 +326,9 @@ export class Match {
     const M = w.pxPerM(); for (const m of this.marks) { const q = P(m.x, m.y), now = m === this.marks.at(-1) && (ph === 'call' || ph === 'foulb'); x.globalAlpha = now ? 1 : .42; x.fillStyle = m.c; x.beginPath(); x.arc(q[0], q[1], .040 * M * (now ? 1.25 : 1), 0, 7); x.fill(); x.lineWidth = 1.5; x.strokeStyle = '#fff'; x.stroke(); x.fillStyle = '#10151f'; x.font = `800 ${Math.max(9, .052 * M)}px "Zen Maru Gothic",sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(m.n, q[0], q[1] + .5); } x.globalAlpha = 1;
     const p = this.pitch;
     if (this.userBat() && ph !== 'call' && ph !== 'foulb') { // ミートカーソルと到達点
-      if (p && ph === 'fly' && t < 1e9) { const s = this.t / p.T, m0 = this.D.mark; if (s > m0) { const q = P(...p.tgt), k = clamp((s - m0) / (1 - m0)), R = .05 * M; x.globalAlpha = clamp(k * 3); x.strokeStyle = '#ffe14a'; x.lineWidth = 3; x.beginPath(); x.arc(q[0], q[1], R * (1 + (1 - s) * 2.6), 0, 7); x.stroke(); x.fillStyle = 'rgba(255,225,74,.35)'; x.beginPath(); x.arc(q[0], q[1], R, 0, 7); x.fill(); x.globalAlpha = 1; } }
-      const c = this.g.cursor(this.mode), q = P(this.cx, this.cy), col = this.mode === 'power' ? '#ff5a3c' : this.mode === 'bunt' ? '#6fe08a' : '#35c6ff'; x.save(); x.translate(q[0], q[1]); x.globalAlpha = this.swung ? .55 : 1; x.fillStyle = col + '3d'; x.strokeStyle = '#fff'; x.lineWidth = 5; x.beginPath(); x.ellipse(0, 0, c.rx * M, c.ry * M, 0, 0, 7); x.fill(); x.stroke(); x.strokeStyle = col; x.lineWidth = 2.6; x.stroke(); x.fillStyle = col; x.beginPath(); x.ellipse(0, 0, c.rx * M * .3, c.ry * M * .3, 0, 0, 7); x.fill(); x.strokeStyle = '#fff'; x.lineWidth = 1.6; x.stroke(); x.restore();
+      if (p && ph === 'fly' && t < 1e9) { const s = this.t / p.T, m0 = this.D.mark; if (s > m0) { const q = P(...p.tgt), k = clamp((s - m0) / (1 - m0)), R = .05 * M; x.globalAlpha = clamp(k * 3); const rr = R * (1 + Math.max(0, (p.T - LEAD + .016 * this.D.ts - this.t) / (p.T * (1 - Math.min(m0, .9)))) * 2.6); // 輪が重なる瞬間 = 離せば芯に当たる瞬間
+        for (const [c, lw] of [['#141d33', 7], ['#ffd21f', 3.5]]) { x.strokeStyle = c; x.lineWidth = lw; x.beginPath(); x.arc(q[0], q[1], rr, 0, 7); x.stroke(); } x.fillStyle = '#ffd21f'; x.strokeStyle = '#141d33'; x.lineWidth = 2; x.beginPath(); x.arc(q[0], q[1], R * .42, 0, 7); x.fill(); x.stroke(); x.globalAlpha = 1; } }
+      const c = this.g.cursor(this.mode, undefined, true, p && ph === 'fly' && this.t > p.T * .3 ? this.g.aimK(this.aim, p) : 1), q = P(this.cx, this.cy), col = this.mode === 'power' ? '#ff5a3c' : this.mode === 'bunt' ? '#6fe08a' : '#35c6ff'; x.save(); x.translate(q[0], q[1]); x.globalAlpha = this.swung ? .55 : 1; x.fillStyle = col + '3d'; x.strokeStyle = '#fff'; x.lineWidth = 5; x.beginPath(); x.ellipse(0, 0, c.rx * M, c.ry * M, 0, 0, 7); x.fill(); x.stroke(); x.strokeStyle = col; x.lineWidth = 2.6; x.stroke(); x.fillStyle = col; x.beginPath(); x.ellipse(0, 0, c.rx * M * .3, c.ry * M * .3, 0, 0, 7); x.fill(); x.strokeStyle = '#fff'; x.lineWidth = 1.6; x.stroke(); x.restore();
     }
     if (this.userPit() && (ph === 'pre' || ph === 'wind' || ph === 'fly')) { // 狙いと変化の予告、リリースの輪
       const T = PITCHES[this.ptype], pi = this.g.pitcher, lv = (pi.pit.pitches.find(q => q.t === this.ptype) || { lv: 3 }).lv, m = pi.throws === 'R' ? 1 : -1, k = this.ptype === 'FA' ? 1 : .55 + lv * .12, q = P(this.tx, this.ty), o = P(this.tx - T.br[0] * m * k, this.ty - T.br[1] * k), R = .058 * M;
@@ -334,5 +343,5 @@ export class Match {
   }
 }
 export function lineScore(s) {
-  const n = Math.max(s.innings, s.inning), c = Array.from({ length: n }, (_, i) => i); return `<div class="ls"><table><thead><tr><th></th>${c.map(i => `<th>${i + 1}</th>`).join('')}<th>計</th><th>安</th><th>失</th></tr></thead><tbody>${[0, 1].map(j => `<tr><th>${esc(s.sides[j].team.abbr)}</th>${c.map(i => { const v = s.line[j][i]; const now = s.inning - 1 === i && (j === 0) === s.top && !s.over; return `<td class="${now ? 'now' : v ? 'has' : ''}">${v ?? (s.over && i === s.inning - 1 && j === 1 ? '×' : '')}</td>`; }).join('')}<td class="r">${s.R[j]}</td><td>${s.H[j]}</td><td>${s.E[j]}</td></tr>`).join('')}</tbody></table></div>`;
+  const n = Math.max(s.innings, s.inning), c = Array.from({ length: n }, (_, i) => i); return `<div class="ls"><table><thead><tr><th></th>${c.map(i => `<th>${i + 1}</th>`).join('')}<th>計</th><th>安</th><th>失</th></tr></thead><tbody>${[0, 1].map(j => `<tr><th>${esc(s.sides[j].team.abbr)}</th>${c.map(i => { const v = s.line[j][i]; const now = s.inning - 1 === i && (j === 0) === s.top && !s.over; return `<td class="${now ? 'now' : v ? 'has' : ''}">${v ?? (s.over && !s.chal && i === s.inning - 1 && j === 1 ? '×' : '')}</td>`; }).join('')}<td class="r">${s.R[j]}</td><td>${s.H[j]}</td><td>${s.E[j]}</td></tr>`).join('')}</tbody></table></div>`;
 }

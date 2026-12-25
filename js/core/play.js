@@ -31,7 +31,7 @@ export class Play {
     if (this.kind !== 'steal') this.r.push(this.mkRunner(o.batter, 0, o));
     this.ball = { x: 0, y: 1, z: 0, state: 'path', t0: 0, holder: null };
     if (this.kind === 'steal') {
-      const c = this.by.C; this.ball.state = 'held'; this.ball.holder = c; c.since = 0; c.readyAt = .74 - c.player.bat.fld * .0022; this.cover(c); this.placeBall();
+      const c = this.by.C; this.ball.state = 'held'; this.ball.holder = c; c.since = 0; c.readyAt = .92 - c.player.bat.fld * .0022 + this.rng.gauss(.12); this.cover(c); this.placeBall();
     } else { pathAt(this.path, 0, this.ball); this.plan(); }
   }
   spot(pos, o) {
@@ -39,13 +39,13 @@ export class Play {
     if (o.bases[0] && o.outs < 2 && (pos === '2B' || pos === 'SS')) { x *= .8; z += 2.5; }
     if (pos === '1B' && o.bases[0] && !o.bases[1]) { x = 18.6; z = -21.5; }
     if (o.shallow && !OUTF[pos] && pos !== 'P' && pos !== 'C') { z += 7; }
-    if (o.kind === 'bunt' && (pos === '1B' || pos === '3B')) { x *= .86; z += 8; }
+    if (o.kind === 'bunt' && (pos === '1B' || pos === '3B')) { x *= .75; z += 12; }
     return [x, z];
   }
   mkRunner(player, from, o) {
     const v = runSpeed(player), go = from && o.steal && o.steal[from - 1];
     const lead = from === 1 ? 4.0 : from === 2 ? 5.2 : from ? 3.4 : 0;
-    return { player, from, s: from * D + lead + (go ? v * STEAL_HEAD - 2.2 : 0), v, goalS: (go ? from + 1 : from) * D, wake: go ? 0 : from ? .22 : player.bats === 'L' ? .36 : .44, out: false, scored: false, reached: from, must: false, go: !!go, bias: this.rng.gauss(.13), act: 'run', dir: 1 };
+    return { player, from, s: from * D + lead + (go ? v * STEAL_HEAD - 2.2 + clamp(this.rng.gauss(1.0), -2.2, 2.2) : 0), v, goalS: (go ? from + 1 : from) * D, wake: go ? 0 : from ? .22 : player.bats === 'L' ? .36 : .44, out: false, scored: false, reached: from, must: false, go: !!go, bias: this.rng.gauss(.13), act: 'run', dir: 1 };
   }
   say(type, d = {}) { this.ev.push({ t: this.t, type, ...d }); }
 
@@ -76,6 +76,10 @@ export class Play {
     } else {
       const g = cands.filter(c => c.kN >= 0);
       if (g.length) best = g.reduce((a, b) => b.kN < a.kN ? b : a);
+      else if (p.over < 0) { // 誰も転がっている間に追いつけない: 止まった球を最も早く拾える野手が取りに行く
+        const e = p.n - 1, X = p.pts[e * 3], Z = p.pts[e * 3 + 2], at = c => Math.max(c.f.react - now, 0, c.f.down - this.t) + hypot(X - c.f.x, Z - c.f.z) / c.f.v;
+        best = cands.reduce((a, b) => at(b) < at(a) ? b : a); best.kN = e; best.late = at(best);
+      }
       // 飛びつけば届く野手
       const ds = cands.filter(c => c.kD >= 0 && (!best || c.f !== best.f || fly) && (fly && c.kD <= air || c.kD < (best ? best.kN : 1e9) - 16));
       if (ds.length && !p.foul || ds.length && fly && ds.some(c => c.kD <= air)) dive = (fly ? ds.filter(c => c.kD <= air)[0] : null) || ds.reduce((a, b) => b.kD < a.kD ? b : a);
@@ -156,14 +160,16 @@ export class Play {
       f.x += (b.x - f.x) * .55; f.z += (b.z - f.z) * .55; f.act = 'dive'; f.actT = this.t; f.face = Math.atan2(b.x - f.x, b.z - f.z);
       this.say('dive', { f, ok });
       if (ok) { this.gain(f, d.fly, .62); return; }
-      f.down = this.t + 1.1; f.tx = f.x; f.tz = f.z;
+      f.down = this.t + 1.1; f.tx = f.x; f.tz = f.z; this.plan(); return;
     }
     const c = this.chase;
     if (c && k >= c.k) {
       const f = c.f;
-      if (hypot(b.x - f.x, b.z - f.z) > 1.7 || this.t < f.down) { this.plan(); return; }
+      if (hypot(b.x - f.x, b.z - f.z) > 1.7 || this.t < f.down) { if (k < this.path.n - 1 || this.t < f.down) this.plan(); return; }
       const fld = f.player.bat.fld, pe = clamp((c.fly ? (c.slack > .25 ? .004 : .03) : .019) * (1 + (58 - fld) / 34), .001, .07);
       if (this.rng.chance(pe) && !this.error) { // エラー: 前にこぼす
+        if (this.path.foul) return this.finish('FOUL');
+        if (OUTF[f.pos] && !c.fly) this.capHit();
         this.error = f.pos; this.say('error', { f });
         const a = this.rng.range(0, 6.28); this.relaunch([b.x, .8, b.z], [Math.cos(a) * 2.6, 1.6, Math.sin(a) * 2.6], f, .75); return;
       }
@@ -179,7 +185,7 @@ export class Play {
     const b = this.ball; b.state = 'held'; b.holder = f; f.since = this.t; this.chain.push(f.pos); if (!this.firstBy) { this.firstBy = f.pos; this.fieldAt = [b.x, b.z]; }
     if (f.act !== 'dive') { f.act = fly ? 'catch' : b.y < .7 ? 'scoop' : 'catch'; f.actT = this.t; }
     f.tx = f.x; f.tz = f.z; f.self = false;
-    f.readyAt = this.t + delay + (OUTF[f.pos] ? .88 : .70) - f.player.bat.fld * .0028;
+    f.readyAt = this.t + delay + (OUTF[f.pos] ? (fly ? 1.12 : 1.42) : .70) - f.player.bat.fld * .0028;
     for (const o of this.f) if (o !== f && !o.role) { o.tx = o.x; o.tz = o.z; }
     this.say(fly ? 'flycatch' : 'field', { f });
     if (fly && !this.flown) {
@@ -193,7 +199,7 @@ export class Play {
   receive() {
     const b = this.ball, f = b.to;
     if (b.wild) { // 悪送球
-      const dx = b.b[0] - b.a[0], dz = b.b[2] - b.a[2], L = hypot(dx, dz) || 1; this.error = this.error || b.from.pos; this.say('error', { f: b.from });
+      const dx = b.b[0] - b.a[0], dz = b.b[2] - b.a[2], L = hypot(dx, dz) || 1; this.error = this.error || b.from.pos; this.say('error', { wild: true, f: b.from });
       return this.relaunch([b.b[0], 1, b.b[2]], [dx / L * 9, 1, dz / L * 9], f, .35);
     }
     b.state = 'held'; b.holder = f; f.since = this.t; f.act = 'catch'; f.actT = this.t; f.self = false; this.chain.push(f.pos);
@@ -202,12 +208,14 @@ export class Play {
   throwTo(B) {
     const b = this.ball, h = b.holder, c = this.cov[B]; if (!c || c === h) return this.selfRun(B);
     const p = BASES[B % 4], d = hypot(p[0] - h.x, p[1] - h.z), v = throwV(h) * (d > 55 ? .84 : .96);
+    if (OUTF[h.pos]) this.capHit(B);
     const fly = d / v, eta = hypot(c.tx - c.x, c.tz - c.z) / c.v;
     const wild = !this.error && this.rng.chance(clamp((.0065 + Math.max(0, d - 35) * .00012) * (1 + (55 - h.player.bat.fld) / 45) * (has(h.player, 'laser') ? .4 : 1), .001, .03));
     Object.assign(b, { state: 'thrown', holder: null, t0: this.t, a: [h.x, 1.6, h.z], b: [p[0], 1.15, p[1]], fly, dur: Math.max(fly, eta), to: c, from: h, base: B, wild });
     h.act = 'throw'; h.actT = this.t; h.face = Math.atan2(p[0] - h.x, p[1] - h.z); h.tx = h.x; h.tz = h.z; h.down = this.t + .35;
     this.say('throw', { f: h, base: B, speed: Math.round(throwV(h) * 3.9) });
   }
+  capHit(B) { const r = this.r.find(q => q.from === 0); if (r && !this.hitCap && !this.flyCaught && (!B || B !== Math.ceil(r.s / D - .02))) this.hitCap = Math.max(1, Math.round(r.goalS / D)); }
   selfRun(B) { const h = this.ball.holder, p = BASES[B % 4]; h.self = true; h.selfB = B; h.tx = p[0]; h.tz = p[1]; h.role = B; h.act = 'run'; }
 
   // --- 判定補助 ---
@@ -222,11 +230,11 @@ export class Play {
   touching(B) { const b = this.ball; if (b.state !== 'held') return false; const p = BASES[B % 4]; return hypot(b.holder.x - p[0], b.holder.z - p[1]) < 1.05; }
   ballETA(B) {
     const b = this.ball, p = BASES[B % 4], now = this.t;
-    if (b.state === 'held') { const d = hypot(b.holder.x - p[0], b.holder.z - p[1]); return d < 1 ? 0 : Math.max(0, b.holder.readyAt - now) + Math.min(d / throwV(b.holder), d / b.holder.v + .2) + .05; }
+    if (b.state === 'held') { const d = hypot(b.holder.x - p[0], b.holder.z - p[1]); return d < 1 ? 0 : Math.max(0, b.holder.readyAt - now) + Math.min(d / (throwV(b.holder) * (d > 55 ? .84 : .96)), d / b.holder.v + .2) + .05; }
     if (b.state === 'thrown') { const q = Math.max(0, b.t0 + b.dur - now); return b.base === B ? q : q + .5 + hypot(b.b[0] - p[0], b.b[2] - p[1]) / 34; }
     const c = this.chase; if (!c) return 30;
     const j = c.k * 3, x = this.path.pts[j], z = this.path.pts[j + 2], d = hypot(x - p[0], z - p[1]);
-    return Math.max(0, c.k * this.path.dt + b.t0 - now) + (OUTF[c.f.pos] ? .72 : .56) + d / (throwV(c.f) * (d > 55 ? .84 : .96));
+    return Math.max(0, c.k * this.path.dt + b.t0 - now, (hypot(x - c.f.x, z - c.f.z) - .5) / c.f.v) + (OUTF[c.f.pos] ? (c.fly ? .96 : 1.26) : .56) + d / (throwV(c.f) * (d > 55 ? .84 : .96));
   }
   // --- 走者の判断 ---
   think(r) {
@@ -243,10 +251,10 @@ export class Play {
     if (flying && this.path.foul) { if (r.from > 0) r.goalS = r.from * D; return; }
     const base = r.s / D, on = Math.abs(base - Math.round(base)) * D < .06;
     const N = on ? Math.round(base) + 1 : Math.floor(base) + 1; if (N > 4) return;
-    if (this.forced(r) && N === r.from + 1 || r.from === 0 && r.reached < 1) r.goalS = N * D;
+    if (this.forced(r) && N === r.from + 1 || r.from === 0 && r.reached < 1 || total === 2 && r.from > 0 && N === r.from + 1 && this.kind !== 'steal' && this.air > 12 && !(b.state === 'held' || this.t > 1.5)) r.goalS = N * D;
     const goal = Math.round(r.goalS / D);
     const user = this.t < this.pushT ? this.push : 0;
-    const margin = user > 0 ? -.75 : user < 0 ? 9 : .16 + r.bias;
+    const margin = user > 0 ? -.75 : user < 0 ? 9 : (total === 2 && r.from > 0 ? -.35 : .05) + r.bias;
     const ahead = this.r.filter(q => q !== r && !q.out && !q.scored && q.from > r.from).sort((a, c) => a.from - c.from)[0];
     const clear = B => B === 4 || !ahead || Math.round(ahead.goalS / D) > B || ahead.s > B * D + 4 && ahead.goalS > ahead.s;
     const eta = B => (B * D - r.s) / r.v + (r.dir > 0 && !on ? 0 : .22);
@@ -302,7 +310,7 @@ export class Play {
   out(r, how, f, B) {
     r.out = true; this.outs++; this.log.push({ p: r.player, from: r.from, how, pos: f.pos, B }); this.say('out', { r, how, f, B });
     if (this.outs0 + this.outs >= 3) {
-      if (how === 'force' || how === 'fly' || how === 'double' || r.from === 0 && r.reached < 1) this.runs = [];
+      if (how === 'force' || how === 'fly' || r.from === 0 && r.reached < 1) this.runs = [];
       this.finish('OUT3');
     }
   }
@@ -361,9 +369,9 @@ export class Play {
     else if (w === 'GRD') res.type = '2B';
     else if (this.flyCaught) res.type = 'FO';
     else if (br.out && br.reached < 1) res.type = 'GO';
-    else if (this.error) res.type = 'E';
+    else if (this.error && !this.hitCap) res.type = 'E';
     else if (this.log.some(l => l.how === 'force' && l.from > 0)) res.type = 'FC';
-    else res.type = ['1B', '1B', '2B', '3B', '3B'][Math.min(br.reached, 4)];
+    else res.type = ['1B', '1B', '2B', '3B', '3B'][Math.min(br.reached, this.hitCap || 4)];
     if (res.type === 'FO' && this.runs.length) res.sf = true;
     if (this.outs >= 2) res.dp = true;
     res.adv = this.r.some(r => r.from > 0 && !r.out && (r.scored || r.s > r.from * D + 5));
