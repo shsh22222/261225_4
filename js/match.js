@@ -81,8 +81,10 @@ export class Match {
     const g = this.g, s = g.s, c = this.o.control; if (this.user < 0 || c === 'watch' || c === 'full') return true;
     if (c === 'batter') return g.bi === this.user && g.batter.id === this.o.hero;
     if (c === 'pitcher') return g.fi === this.user && g.pitcher.id === this.o.hero && (this.o.from ? s.inning >= this.o.from : true);
-    const d = Math.abs(s.R[0] - s.R[1]), late = s.inning >= s.innings - 1, L = (late ? 1.35 : s.inning >= s.innings * .5 ? .95 : .62) * (d <= 1 ? 1.25 : d <= 3 ? .85 : .12) + (g.risp ? .75 : s.bases[0] ? .2 : 0) + (s.bases.every(Boolean) ? .5 : 0) + (s.outs === 2 && g.risp ? .1 : 0);
-    return L >= 1.72 || (late && g.bi === this.user && s.R[this.user] < s.R[1 - this.user] && d <= 3);
+    const d = Math.abs(s.R[0] - s.R[1]), late = s.inning >= s.innings - 1, L = (g.bi === this.user ? .15 : 0) + (late ? 1.35 : s.inning >= s.innings * .5 ? .95 : .62) * (d <= 1 ? 1.25 : d <= 3 ? .85 : .12) + (g.risp ? .75 : s.bases[0] ? .2 : 0) + (s.bases.every(Boolean) ? .5 : 0) + (s.outs === 2 && g.risp ? .1 : 0);
+    // 出番が少なすぎる試合は呼び出しやすく、多すぎる試合は控えめにする
+    const need = 1.72 + clamp(((s.hl || 0) - (s.inning - (s.top ? 1 : .5)) / s.innings * 7) * .26, -1.45, .6);
+    return L >= need || (late && g.bi === this.user && s.R[this.user] < s.R[1 - this.user] && d <= 3);
   }
   setAuto(v) { this.auto = v; this.r.auto.classList.toggle('on', v); this.snd.ui(0); if (v && this.canPitch()) { this.show(null); this.ph = 'pre'; this.t = 0; this.wait = .3; } if (!v && this.o.control === 'watch') this.o.control = 'full'; if (this.ph === 'pre') this.enterPre(); }
 
@@ -96,6 +98,7 @@ export class Match {
     const g = this.g; this.marks = []; this.play = null; this.hit = null; this.stealOn = null; this.r.fb.className = 'fb'; this.o.onProgress?.(g);
     const np = g.manage(); this.mine = this.isMine();
     if (!this.mine) return this.startFF();
+    if (this.o.control === 'highlight') g.s.hl = (g.s.hl || 0) + 1;
     this.ffN = 0; this.r.feed.classList.remove('on'); this.el.classList.remove('quiet'); this.r.card.className = 'card';
     if (this.o.control === 'pitcher' && !g.s.gear) { g.s.gear = 1; const h = g.def.pit; g.def.st[h] = Math.max(g.def.st[h], .62); } // 終盤を任されたエースは力を取り戻す
     this.view(true); this.hud(); this.cards(); this.newPA = true;
