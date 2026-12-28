@@ -1,5 +1,6 @@
 // 試合画面: 入力 → 試合エンジン → 3D表示 をつなぐ
 import { clamp, lerp, hypot, fmtAvg, smooth, RAD } from './core/util.js';
+import { portrait } from './render/portrait.js';
 import { PITCHES, SKILLS, rank, STADIUMS, POS_NAME, POS_FULL } from './core/data.js';
 import { ZONE, pitchPos, pathAt, BASE_D, BASES, carry } from './core/physics.js';
 import { SPOT, pathPoint, STEAL_HEAD } from './core/play.js';
@@ -106,6 +107,10 @@ export class Match {
     this.view(true); this.hud(); this.cards(); this.newPA = true;
     if (np) { this.banner('投手交代', `${np.name}　${np.throws === 'L' ? '左' : '右'}投げ ${np.pit.vel}km/h`, 'info'); this.say(`マウンドには${np.name}`); this.ph = 'hold'; this.t = 0; this.wait = 1.5; this.next = () => this.enterPre(); return; }
     if (ph) { this.banner('代打', `${ph.name}　${ph.bats === 'L' ? '左' : '右'}打ち`, 'info'); this.say(`代打、${ph.name}`, true); this.ph = 'hold'; this.t = 0; this.wait = 1.4; this.next = () => this.enterPre(); return; }
+    const ch = this.o.x?.cheer; if (ch && !g.s.cheered && (g.risp || g.s.inning >= 7)) { // 大切な場面で声援がとどく
+      g.s.cheered = 1; const u = g.s.sides[this.user]; u.form[this.o.hero] = Math.min(3, (u.form[this.o.hero] || 0) + (ch.love ? 2 : 1)); this.cards(); const d = document.createElement('div'); d.className = 'cutin' + (ch.love ? ' love' : ''); d.innerHTML = `<div>${portrait(ch.who, 'joy')}</div><p><b>${esc(ch.name)}</b>${esc(ch.line)}<small>${ch.love ? '力がみなぎってきた！' : '気合が入った！'}</small></p>`; this.el.append(d); setTimeout(() => d.remove(), 2700);
+      this.snd.jingle('get'); this.snd.cheer(.7, 2); this.w.S.cheer(.7, 2.4); this.ph = 'hold'; this.t = 0; this.wait = 2.5; this.next = () => this.enterPre(); return;
+    }
     if (this.o.control !== 'full' && this.o.control !== 'watch' || g.risp && g.s.balls + g.s.strikes === 0) this.say(this.situation(), false);
     this.enterPre();
   }
@@ -121,7 +126,7 @@ export class Match {
     if (this.userBat()) { this.show('cb'); if (!this.drag) { this.cx = 0; this.cy = ZONE.cy; } this.updSteal(); this.updAim(); if (this.mode === 'bunt' && s.strikes === 2) this.setMode('meet', true); this.setMode(this.mode, true); if ((this.set.seenBat || 0) < 3) this.tip('<b>輪が重なる瞬間に指を離すとスイング</b><br>指をすべらせてカーソルを輪に合わせます。見送るときは指を置いたまま'); }
     else if (this.userPit()) { if (s.balls + s.strikes === 0) g.buntSign = g.aiBunt(); if (s.strikes === 2) g.buntSign = false; this.show('cp'); this.types(); if ((this.set.seenPit || 0) < 3) this.tip('<b>球種をえらび、画面をなぞってコースを決める</b><br>「投げる」を長押しし、輪が重なる瞬間に離すとベストピッチ'); }
     else { this.show(null); if (s.balls + s.strikes === 0) g.buntSign = g.aiBunt(); if (s.strikes === 2) g.buntSign = false; }
-    if (g.stamina < .2 && this.userPit() && !this.tired) { this.tired = true; this.say(this.o.mode === 'career' ? '疲れが見えてきた。ここが踏ん張りどころ' : '投手が疲れています。メニューから交代できます'); }
+    if (g.stamina < .2 && this.userPit() && !this.tired) { this.tired = true; this.say(['career', 'campus'].includes(this.o.mode) ? '疲れが見えてきた。ここが踏ん張りどころ' : '投手が疲れています。メニューから交代できます'); }
   }
   setMode(m, q) { this.mode = m; this.el.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.m === m)); if (!q) this.snd.ui(0); const f = this.w.figs.B; if (f && this.ph === 'pre' && this.userBat()) f.play(m === 'bunt' ? 'bunt' : 'stance', { fade: .15 }); }
   // ねらい球: 当たればミートの範囲が広がり、外れるとせまくなる

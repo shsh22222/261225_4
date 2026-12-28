@@ -158,7 +158,7 @@ export class Figure {
     x.save(); x.beginPath(); x.rect(0, 0, 256, 256); x.clip(); if (this.mirror) { x.translate(256, 0); x.scale(-1, 1); } drawFace(x, f, mood); x.restore();
     // 帽子マーク
     x.fillStyle = this.kind === 'bat' ? pal[C.helmet] : pal[C.cap]; x.fillRect(384, 128, 128, 128);
-    x.save(); x.translate(448, 192); if (this.mirror) x.scale(-1, 1); x.fillStyle = this.kind === 'ump' ? '#8b93a5' : lum(c1) > .62 ? '#2b2118' : lum(c2) > .4 ? c2 : white; x.font = `84px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(t.nick ? t.nick[0] : '', 0, 6); x.restore();
+    x.save(); x.translate(448, 192); if (this.mirror) x.scale(-1, 1); x.fillStyle = this.kind === 'ump' ? '#8b93a5' : lum(c1) > .62 ? '#2b2118' : lum(c2) > .4 ? c2 : white; x.font = `84px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(t.mark || (t.nick ? t.nick[0] : ''), 0, 6); x.restore();
     // ユニフォーム: 左半分=胸, 右半分=背中 (u=.25 が正面, .75 が背中)
     x.fillStyle = pal[2]; x.fillRect(0, 256, 512, 256); 
     if (this.kind !== 'ump') {

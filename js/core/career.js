@@ -5,7 +5,7 @@ import { Game } from './game.js';
 
 export const MONTHS = 28;
 export const when = t => { const m = (t + 3) % 12 + 1, y = Math.floor(t / 12) + 1; return { y, m, label: `${y}年目 ${m}月` }; };
-export const SCHOOL = { id: 'school', city: '星見坂', nick: '高校', abbr: '星見坂', c1: '#14407e', c2: '#ffd84a', trait: {}, stadium: 'classic' };
+export const SCHOOL = { id: 'school', city: '星見坂', nick: '高校', abbr: '星見坂', c1: '#14407e', c2: '#ffd84a', mark: '星', trait: {}, stadium: 'classic' };
 // 大会: 月 → [名前, 相手の強さ, 勝ち抜き数]
 export const CUPS = { 6: ['秋季大会', 40, 1], 15: ['夏の県大会', 46, 1], 18: ['秋季大会', 49, 1], 23: ['春のセンバツ', 54, 1], 27: ['最後の夏', 55, 3] };
 export const RIVALS = [['黒鉄', '#2a2d34', '#e8c14a'], ['翠嵐', '#0f7a55', '#ffffff'], ['龍ヶ崎', '#7a1530', '#ffffff'], ['白峰', '#5a7fa8', '#ffffff'], ['海王', '#0a4d8c', '#ffe27a'], ['橘丘', '#d9641a', '#ffffff'], ['紫苑', '#5b3a8a', '#ffffff']];
@@ -91,7 +91,7 @@ export function schoolTeam(c, base, seed) {
 }
 export function cupGame(c, n, diff) {
   const [name, lv, rounds] = CUPS[c.t], rv = RIVALS[(c.t * 3 + n * 2) % RIVALS.length], base = lv + n * 4, y = when(c.t).y;
-  const mine = schoolTeam(c, 38 + y * 5 + (c.bond.taiyo + c.bond.rei) * .03, 901 + y), opp = makeTeam({ id: 'riv' + n, city: rv[0], nick: '高校', abbr: rv[0], c1: rv[1], c2: rv[2], trait: {} }, 5000 + c.t * 13 + n, base);
+  const mine = schoolTeam(c, 38 + y * 5 + (c.bond.taiyo + c.bond.rei) * .03, 901 + y), opp = makeTeam({ id: 'riv' + n, city: rv[0], nick: '高校', abbr: rv[0], c1: rv[1], c2: rv[2], mark: rv[0][0], trait: {} }, 5000 + c.t * 13 + n, base);
   for (const t of [mine, opp]) for (const p of Object.values(t.players)) if (p.pit && p.id !== 'hero') p.pit.vel = Math.round(p.pit.vel - 9 + (base - 45) * .25);
   const user = n % 2; return { game: Game.create({ away: user ? opp : mine, home: user ? mine : opp, innings: 9, user, diff, needWinner: true, stadium: 'classic', time: ['day', 'day', 'dusk'][n % 3] }), name: rounds > 1 ? `${name} ${['県大会決勝', '全国大会準決勝', '全国大会決勝'][n]}` : name, last: n >= rounds - 1 };
 }

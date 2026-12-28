@@ -55,6 +55,11 @@ export class Game {
     let ctl = p.pit.ctl + fp - tired * 26, vel = p.pit.vel + fp * .3 - tired * 7, mv = 1 - tired * .16;
     if (has(p, 'pinch') && this.risp) { ctl += 10; vel += 2; mv += .06; }
     if (has(p, 'finish') && s.strikes === 2) mv += .15;
+    const late = s.inning >= s.innings - 2, faced = (this.off.bs[b.id]?.pa ?? 0) >= 1; // 大学編の特性
+    if (has(b, 'data') && faced) { con += 8; eye += 8; } if (has(p, 'data') && faced) { ctl += 7; mv += .05; }
+    if (late || this.risp) { if (has(b, 'cheer')) { con += 6; pow += 6; } if (has(p, 'cheer')) { ctl += 6; vel += 2; } }
+    if (has(b, 'rhythm')) con += 6; if (has(p, 'rhythm')) ctl += 6;
+    if (late && s.R[this.bi] <= s.R[this.fi] && has(b, 'star')) { con += 10; pow += 10; } if (late && s.R[this.fi] <= s.R[this.bi] && has(p, 'star')) { ctl += 9; vel += 3; mv += .08; }
     return { con, pow, eye, ctl, vel, mv, tired };
   }
 
@@ -136,7 +141,7 @@ export class Game {
     let sa = side * ((tq - clamp(-w, 0, .9) * .30) * 41 + clamp(x * side * 26, -9, 9)) + r.gauss(3.5); // 上をたたくほど引っぱりのゴロになる
     const wideOk = has(b, 'wide') && tq > .2, pullOk = has(b, 'pull') && tq < -.2;
     const q = clamp(1 - .40 * (u * u + (w - .22) * (w - .22)), .3, 1) * clamp(1 - (wideOk || pullOk ? .08 : .19) * tq * tq, .45, 1);
-    let ev = (129 + e.pow * .43 + (PU ? 7 : sw.mode === 'power' ? 10 : 0) + (pitch.kmh - 140) * .12 + (perfect ? 5 : 0) + (pullOk ? 5 : 0) - (has(p, 'heavy') ? 5 : 0)) * q * (1 + r.gauss(.03));
+    let ev = (129 + e.pow * .43 + (PU ? 7 : sw.mode === 'power' ? 10 : 0) + (pitch.kmh - 140) * .12 + (perfect ? 5 : 0) + (pullOk ? 5 : 0) - (has(p, 'heavy') ? 5 : 0) + (has(b, 'tool') ? 4 : 0) - (has(p, 'tool') ? 4 : 0)) * q * (1 + r.gauss(.03));
     const la = (PU ? 16 : sw.mode === 'power' ? 17 : 10) + w * 31 + clamp((y - ZONE.cy) * 26, -8, 8) + r.gauss(perfect ? 2.5 : 5) + (perfect && sw.mode === 'power' ? 5 : 0);
     if (has(b, 'arch') && sw.mode === 'power' && la > 15) ev += 4;
     const v0 = launch(ev, clamp(la, -45, 82), sa), spin = la > 0 ? clamp(.35 + la * .021, 0, 1.05) : -.2;

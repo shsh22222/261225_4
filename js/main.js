@@ -5,6 +5,8 @@ import { Sound } from './audio.js';
 import { Match, DIFF, lineScore } from './match.js';
 import { Derby, derbyGame } from './derby.js';
 import * as X from './challenge.js';
+import { Campus } from './campus.js';
+import { sane, when as whenC } from './core/campus.js';
 import { Game } from './core/game.js';
 import * as S from './core/season.js';
 import * as C from './core/career.js';
@@ -21,7 +23,7 @@ const seg = (name, opts, v) => `<div class="segc" data-seg="${name}">${opts.map(
 
 class App {
   constructor() {
-    this.ui = $('#ui'); this.d = this.load(); this.set = this.d.set; this.sound = new Sound(this.set); this.world = new World($('#gl'), $('#fx'), this.set); this.faces = {}; this.stack = [];
+    this.ui = $('#ui'); this.d = this.load(); this.set = this.d.set; this.sound = new Sound(this.set); this.world = new World($('#gl'), $('#fx'), this.set); this.faces = {}; this.stack = []; this.campus = new Campus(this);
     this.safeTop = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--st')) || 0; this.world.safeTop = this.safeTop;
     this.ui.addEventListener('click', e => this.click(e)); for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) addEventListener(ev, () => { this.arm(); this.sound.init(); if (!this.match && !this.sound.cur && this.set.bgm > 0 && this.booted) this.sound.bgm(); }, { passive: true, capture: true }); // iOSはpointerdownだけでは音が始まらない
     try { history.replaceState({ app: 0 }, ''); } catch { } addEventListener('popstate', () => this.onBack());
@@ -37,7 +39,7 @@ class App {
   }
   // --- 保存 ---
   load() {
-    const def = { v: 1, set: { diff: 'normal', se: .8, bgm: .6, voice: false, vibe: true, quality: 'auto', lag: 0 }, stars: 0, chal: null, team: 'sky', ex: { opp: 'volcano', inn: 3, ctl: 'full', time: 'auto' }, season: null, career: null, made: [], orders: {}, rec: { derby: 0, dhr: 0, far: 0, w: 0, l: 0, t: 0, champ: 0, hr: 0 }, hist: [] };
+    const def = { v: 1, set: { diff: 'normal', se: .8, bgm: .6, voice: false, vibe: true, quality: 'auto', lag: 0 }, stars: 0, chal: null, team: 'sky', ex: { opp: 'volcano', inn: 3, ctl: 'full', time: 'auto' }, season: null, career: null, campus: null, album: null, made: [], orders: {}, rec: { derby: 0, dhr: 0, far: 0, w: 0, l: 0, t: 0, champ: 0, hr: 0 }, hist: [] };
     let raw = null; try { raw = localStorage.getItem(KEY); const j = JSON.parse(raw, (k, v) => typeof v === 'string' ? v.replace(/[<>"'&]/g, '') : v); if (j && j.v === 1) return this.clean({ ...def, ...j, set: { ...def.set, ...j.set }, ex: { ...def.ex, ...j.ex }, rec: { ...def.rec, ...j.rec } }, def); } catch { }
     if (raw) try { localStorage.setItem(KEY + '.bak', raw); } catch { } return def;
   }
@@ -47,7 +49,8 @@ class App {
     d.made = A(d.made) ? d.made.filter(p => p && p.id && p.name && ok(p.club) && p.bat && p.face && A(p.skills) && POS_NAME[p.pos] && (p.pos !== 'P' || A(p.pit?.pitches))) : [];
     for (const k in d.orders) if (!ok(k) || !A(d.orders[k]?.order)) delete d.orders[k];
     if (d.season && !(ok(d.season.team) && d.season.table && A(d.season.days) && d.season.bs && d.season.ps && A(d.season.log))) d.season = null;
-    if (d.career && !(d.career.hero?.bat && d.career.hero.face && d.career.bond && Number.isFinite(d.career.t))) d.career = null; return d;
+    if (d.career && !(d.career.hero?.bat && d.career.hero.face && d.career.bond && Number.isFinite(d.career.t))) d.career = null;
+    if (d.campus && !sane(d.campus)) d.campus = null; if (!d.album || typeof d.album !== 'object' || A(d.album)) d.album = null; return d;
   }
   save() { try { localStorage.setItem(KEY, JSON.stringify(this.d)); } catch { } }
   saveSet() { this.save(); this.sound.vol(); }
@@ -80,15 +83,17 @@ class App {
     const b = e.target.closest('[data-a]'); if (!b) return; const [a, ...r] = b.dataset.a.split(':'); this.sound.ui(a === 'back' ? 1 : 0); if (a === 'back') return this.back ? this.back() : this.home(); this[a]?.(...r, b);
   }
 
+  cp(m, ...r) { r.pop(); this.campus[m](...r); } // 大学編の画面へ渡す
+  road() { this.campus.road(); }
   // ---------- ホーム ----------
   home() {
-    this.match = null; this.careerDraw = null; this.back = null; this.onSeg = null; this.unmodal(); const su = this.suspended(), T = this.teams(), me = T.find(t => t.id === this.d.team), w = this.world, se = this.d.season, ca = this.d.career;
+    this.match = null; this.careerDraw = null; this.back = null; this.onSeg = null; this.unmodal(); const su = this.suspended(), T = this.teams(), me = T.find(t => t.id === this.d.team), w = this.world, se = this.d.season, ca = this.d.career, cu = this.d.campus; this.campus.stop();
     w.stadium(STADIUMS[me.stadium], { time: nowTime(), home: me, away: T.find(t => t.id !== me.id) }); w.hideAll(); const p = me.players[me.order[3].pid], f = w.fig('B', 'bat'); f.setMirror(false); f.key = ''; f.dress({ player: p, team: me, home: true }); f.bat.visible = true; f.root.position.set(-.82, 0, .12); f.root.rotation.y = Math.PI / 2; f.play('stance', { force: true, fade: 0 }); w.camera('title', {}, true); w.S.focus(0, 0, 6); clearInterval(this.hs); this.hs = setInterval(() => { if (this.cur?.classList.contains('home')) { f.play('swing', { force: true, fade: .05, hit: [.2, .85, .85], speed: .9 }); setTimeout(() => f.clip === 'swing' && this.cur?.classList.contains('home') && f.play('stance', { fade: .4 }), 1500); } }, 4600); if (this.sound.c && this.set.bgm > 0) this.sound.bgm(); this.sound.crowd(.08);
     this.open(`<h1 class="logo">カットバセ！<span>ナイン</span></h1><nav class="hm">
       ${su ? `<button class="c-sun full" data-a="resume"><b>試合のつづき</b><small>${esc(su.label)}</small></button>` : ''}
       ${this.fresh0() ? '<button class="c-sun full first" data-a="lesson"><b>まずは10球、打ってみる</b><small>1分で打ち方がわかる練習</small></button>' : `<button class="c-chal full" data-a="chal"><b>今日の挑戦状</b><small>${this.chalDay().st.map(n => X.starHTML(n)).join('')}</small></button>`}
       <button class="big c-red" data-a="season"><b>ペナント</b><small>${se ? (se.phase === 'done' ? `${se.year}年目 終了` : se.phase === 'final' ? '日本一決定戦' : `${se.year}年目 ${se.day + 1}/${S.DAYS}試合`) : '6球団で日本一を争う'}</small></button>
-      <button class="big c-blue" data-a="career"><b>一番星ロード</b><small>${ca ? `${esc(ca.hero.name)}　${C.when(Math.min(ca.t, 27)).label}` : '高校3年間の選手育成'}</small></button>
+      <button class="big c-blue" data-a="road"><b>一番星ロード</b><small>${cu && !cu.done ? `${esc(cu.hero.name)}　${whenC(cu.t).label}` : ca ? `${esc(ca.hero.name)}　${C.when(Math.min(ca.t, 27)).label}` : '育てる、恋する、プロへ'}</small></button>
       <button class="mid c-green" data-a="exhibit"><b>対戦</b><small>すぐに試合</small></button><button class="mid c-clay" data-a="derbySetup"><b>HR競争</b><small>最高${this.d.rec.derby}点</small></button><button class="mid c-ink" data-a="practice"><b>練習</b><small>打ち放題</small></button>
       <button class="sml" data-a="book"><b>名鑑</b></button><button class="sml" data-a="howto"><b>遊び方</b></button><button class="sml" data-a="settings"><b>設定</b></button></nav>`, 'home');
   }
@@ -146,7 +151,7 @@ class App {
     this.modal(`<h2>途中の試合があります</h2><p style="text-align:center">${esc(s.label)}</p><div class="stack" style="margin-top:14px"><button class="go" data-a="resume">つづきから</button><button class="btn" data-a="fresh">消して新しく始める</button><button class="btn" data-a="unmodal">もどる</button></div>`);
   }
   pauseMenu(m, simple) {
-    const g = m.g, s = g.s, u = s.user, fld = g.fi === u, mine = u >= 0 && !simple && m.o.mode !== 'career'; const e = this.modal(`<h2>${simple ? '一時停止' : `${s.inning}回${s.top ? '表' : '裏'}`}</h2>${simple ? '' : lineScore(s)}<div class="stack" style="margin-top:14px"><button class="go" data-a="unpause">つづける</button>${mine && fld ? '<button class="btn" data-a="relief">投手交代</button>' : ''}${mine && !fld ? '<button class="btn" data-a="pinch">代打</button>' : ''}
+    const g = m.g, s = g.s, u = s.user, fld = g.fi === u, mine = u >= 0 && !simple && !['career', 'campus'].includes(m.o.mode); const e = this.modal(`<h2>${simple ? '一時停止' : `${s.inning}回${s.top ? '表' : '裏'}`}</h2>${simple ? '' : lineScore(s)}<div class="stack" style="margin-top:14px"><button class="go" data-a="unpause">つづける</button>${mine && fld ? '<button class="btn" data-a="relief">投手交代</button>' : ''}${mine && !fld ? '<button class="btn" data-a="pinch">代打</button>' : ''}
       <div class="set"><span>むずかしさ</span>${seg('diff', Object.entries(DIFF).map(([k, v]) => [k, v.name.replace('むずかしい', '難').replace('やさしい', '易').replace('ふつう', '普')]), s.diff)}<span>応援・BGM</span><input id="vb" type="range" min="0" max="1" step=".05" value="${this.set.bgm}" aria-label="応援・BGM"><span>効果音</span><input id="vs" type="range" min="0" max="1" step=".05" value="${this.set.se}" aria-label="効果音"></div>
       <button class="btn dk" data-a="quit">${simple || m.o.mode === 'chal' ? 'やめる' : '中断してホームへ'}</button></div>${simple || m.o.mode === 'chal' ? '' : '<p class="note">ここまでの試合は自動で保存されています。</p>'}`);
     this.onSeg = (k, v) => { s.diff = v; this.set.diff = v; this.save(); }; $('#vb', e).oninput = v => { this.set.bgm = +v.target.value; this.saveSet(); }; $('#vs', e).oninput = v => { this.set.se = +v.target.value; this.saveSet(); };
@@ -200,13 +205,13 @@ class App {
   // ---------- 一番星ロード ----------
   career() { if (!this.d.career) return this.careerNew(); if (this.d.career.done) return this.careerEnd(); this.careerHub(); }
   careerNew() {
-    this.back = () => this.home(); const r = new RNG(), o = this.co = { name: '', pos: 'CF', bats: 'R', throws: 'R', type: 'con', slot: 'over', fs: Array.from({ length: 8 }, () => makeFace(r)), fi: 0 }; const e = this.sheet('主人公をつくる', '', '<button class="go" data-a="careerStart">星見坂高校へ入学</button>');
+    this.back = () => this.road(); const r = new RNG(), o = this.co = { name: '', pos: 'CF', bats: 'R', throws: 'R', type: 'con', slot: 'over', fs: Array.from({ length: 8 }, () => makeFace(r)), fi: 0 }; const e = this.sheet('主人公をつくる', '', '<button class="go" data-a="careerStart">星見坂高校へ入学</button>');
     const draw = () => { const P = o.pos === 'P'; if (!C.TYPES[P ? 'P' : 'B'][o.type]) o.type = P ? 'vel' : 'con'; $('.body', e).innerHTML = `<h3>名前</h3><input type="text" id="hn" maxlength="5" placeholder="例: 星野" value="${esc(o.name)}" autocomplete="off" aria-label="名前"><h3>顔</h3><div class="face">${o.fs.map((f, i) => `<button class="${i === o.fi ? 'on' : ''}" data-f="${i}" aria-label="顔${i + 1}" style="background-image:url(${this.face({ face: f }, C.SCHOOL.c1)})"></button>`).join('')}</div><h3>役割</h3>${seg('role', [['B', '野手'], ['P', '投手']], P ? 'P' : 'B')}${P ? `<h3>投げ方</h3>${seg('slot', [['over', '上手'], ['three', '斜め'], ['side', '横手']], o.slot)}` : `<h3>守備位置</h3>${seg('pos', ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'].map(k => [k, POS_NAME[k]]), o.pos)}`}<h3>タイプ</h3>${seg('type', Object.entries(C.TYPES[P ? 'P' : 'B']).map(([k, v]) => [k, v[0].replace('型', '')]), o.type)}<h3>利き</h3>${P ? seg('throws', [['R', '右投げ'], ['L', '左投げ']], o.throws) : seg('bats', [['R', '右打ち'], ['L', '左打ち']], o.bats)}`; $('#hn', e).oninput = v => { o.name = v.target.value; }; $('.face', e).onclick = v => { const b = v.target.closest('button'); if (b) { o.fi = +b.dataset.f; this.sound.ui(0); $$('.face button', e).forEach(x => x.classList.toggle('on', x === b)); } }; }; draw();
     this.onSeg = (k, v) => { if (k === 'role') { o.pos = v === 'P' ? 'P' : 'CF'; draw(); } else o[k] = v; if (k === 'throws') o.bats = v; };
   }
   careerStart() { const o = this.co; o.name = (o.name || '').trim() || '一番星'; if (o.pos === 'P') o.bats = o.throws; this.d.career = C.newCareer({ ...o, face: o.fs[o.fi], plus: X.bonusOf(this.d.stars) }); this.save(); this.careerHub(); this.talk(null, `星見坂高校 野球部。${o.name}の3年間がはじまる。目標は「最後の夏」を勝ち抜き、ドラフトで名前を呼ばれること。`, [['グラウンドへ', () => { }]]); }
-  heroScene(clip = 'wait', mood = 'normal', o = {}) {
-    const c = this.d.career, w = this.world, T = { ...C.SCHOOL }; w.stadium(STADIUMS.classic, { time: 'day', home: T, away: TEAMS[0] }); w.hideAll(); const k = ['stance', 'swing'].includes(clip) ? 'bat' : 'field', f = w.fig('H', k); f.setMirror(!c.P && c.hero.bats === 'L' && k === 'bat' || c.hero.throws === 'L' && k === 'field'); f.key = ''; f.dress({ player: { ...c.hero, id: 'hero' + c.hero.name }, team: T, home: true, mood }); if (f.bat) f.bat.visible = k === 'bat'; const side = k === 'bat'; f.root.position.set(0, 0, -22); f.root.rotation.y = side ? (f.mirror ? -1 : 1) * -.55 : .12; f.play(clip, { force: true, fade: .1, hit: [.2, .9, .85], ...o }); w.camera('hero', { x: 0, z: -22, dx: 0, dz: 1, d: w.port ? 6.4 : 7.5, h: 1.25, ly: w.port ? .72 : .95 }, true); w.S.focus(0, -22, 6); w.S.base = .1; return f;
+  heroScene(clip = 'wait', mood = 'normal', { who, team, st, time, ...o } = {}) {
+    const c = who || this.d.career, w = this.world, T = { ...(team || C.SCHOOL) }; w.stadium(STADIUMS[st || 'classic'], { time: time || 'day', home: T, away: TEAMS[0] }); w.hideAll(); const k = ['stance', 'swing'].includes(clip) ? 'bat' : 'field', f = w.fig('H', k); f.setMirror(!c.P && c.hero.bats === 'L' && k === 'bat' || c.hero.throws === 'L' && k === 'field'); f.key = ''; f.dress({ player: { ...c.hero, id: 'hero' + c.hero.name }, team: T, home: true, mood }); if (f.bat) f.bat.visible = k === 'bat'; const side = k === 'bat'; f.root.position.set(0, 0, -22); f.root.rotation.y = side ? (f.mirror ? -1 : 1) * -.55 : .12; f.play(clip, { force: true, fade: .1, hit: [.2, .9, .85], ...o }); w.camera('hero', { x: 0, z: -22, dx: 0, dz: 1, d: w.port ? 6.4 : 7.5, h: 1.25, ly: w.port ? .72 : .95 }, true); w.S.focus(0, -22, 6); w.S.base = .1; return f;
   }
   careerHub(flash = []) {
     this.back = () => this.home(); clearInterval(this.hs); const c = this.d.career, w = C.when(c.t), P = c.P, T = C.TRAIN[P ? 'P' : 'B'], cup = C.CUPS[c.t], next = Object.keys(C.CUPS).map(Number).find(t => t >= c.t), fr = C.failRate(c); this.heroScene(c.hurt ? 'sad' : 'wait', c.hurt ? 'sad' : 'normal');
@@ -236,19 +241,21 @@ class App {
   cup() { this.guard(() => this.cup2()); }
   cup2() { const c = this.d.career, n = c.cn || 0, q = C.cupGame(c, n, this.set.diff); this.play(q.game, { control: c.P ? 'pitcher' : 'batter', hero: 'hero', from: c.P ? 7 : 0, mode: 'career', title: q.name, x: { last: q.last } }); }
   cupAuto() { const c = this.d.career, q = C.cupGame(c, c.cn || 0, this.set.diff); this.end_career(q.game.autoGame(), { title: q.name, x: { last: q.last } }); }
+  end_campus(s, o) { this.campus.endGame(s, o); }
   end_career(s, o) {
     if (!this.d.career) return this.home(); this.dropSus('career'); const c = this.d.career, r = C.afterGame(c, s, o.x.last), go = r.win && !o.x.last; if (go) c.cn = (c.cn || 0) + 1; else { c.cn = 0; C.advance(c); if (c.t >= C.MONTHS) C.draft(c); } this.save(); const T = C.TRAIN[c.P ? 'P' : 'B']; this.back = () => this.career();
     this.sheet(esc(o.title), `<p class="big-res ${r.win ? '' : 'lose'}">${c.champ && r.win ? '全国制覇' : r.win ? '勝利' : '敗戦'}</p>${lineScore(s)}<div class="dl" style="margin-top:12px"><p><b>${esc(c.hero.name)}</b><br>${r.line}</p><p>注目度 <b>+${r.pts}</b>${r.up.length ? '　' + r.up.map(([k, n]) => `${T[k][1]}+${n}`).join('　') : ''}</p></div>`, `<button class="go" data-a="career">${go ? 'つぎの試合へ' : 'つぎへ'}</button>`);
   }
   // 育成の山場: 会議の開始 → 指名 → 新しいユニフォームで喜ぶ。タップで先へ
-  async draftShow(c, t) {
+  async draftShow(c, t, v = {}) {
+    const V = { who: c, team: v.team, st: v.st };
     let skip; const tap = () => new Promise(r => { skip = r; }), hold = ms => Promise.race([wait(ms), tap()]); this.back = () => skip?.();
     const e = this.open('<div class="banner"></div>', 'car'), b = $('.banner', e); e.style.color = '#fff'; e.style.pointerEvents = 'auto'; e.onclick = () => skip?.();
     const show = (big, sub, cls, bg = '') => { b.className = 'banner'; b.innerHTML = `<b>${esc(big)}</b><span>${esc(sub)}</span>`; b.style.cssText = `top:auto;bottom:12%;animation-duration:3.4s;${bg && 'background:' + bg}`; void b.offsetWidth; b.className = 'banner in ' + cls + (big.length > 6 ? ' long' : ''); };
-    this.heroScene('stand'); this.sound.stop(); show('ドラフト会議', '3年間の答えが出る', 'info'); await hold(2000);
+    this.heroScene('stand', 'normal', V); this.sound.stop(); show('ドラフト会議', v.sub || '3年間の答えが出る', 'info'); await hold(2000);
     show(c.done.rank ? `第${c.done.rank}巡選択希望選手` : '育成選択希望選手', teamName(t), '', t.c1); this.sound.ui(2); await hold(2300);
-    const f = this.heroScene('joy', 'joy'); f.key = ''; f.dress({ player: { ...c.hero, id: 'draft' }, team: t, home: true, mood: 'joy' });
-    show(c.hero.name, `${POS_FULL[c.hero.pos]}　星見坂高校`, 'hr'); this.world.confetti([t.c1, '#ffffff', '#ffd21f']); this.world.S.cheer(1, 4); this.sound.jingle('win'); this.sound.cheer(1, 3); await hold(3200);
+    const f = this.heroScene('joy', 'joy', V); f.key = ''; f.dress({ player: { ...c.hero, id: 'draft' }, team: t, home: true, mood: 'joy' });
+    show(c.hero.name, `${POS_FULL[c.hero.pos]}　${v.from || '星見坂高校'}`, 'hr'); this.world.confetti([t.c1, '#ffffff', '#ffd21f']); this.world.S.cheer(1, 4); this.sound.jingle('win'); this.sound.cheer(1, 3); await hold(3200);
   }
   async careerEnd() {
     const c = this.d.career, t = TEAMS.find(t => t.id === c.done.club); if (!c.saved) { const p = C.graduate(c); this.d.made.push(p); this.join(p); c.saved = true; this.save(); await this.draftShow(c, t); } this.back = () => this.home();
@@ -284,7 +291,7 @@ class App {
   async drStart(pid, pr) { const T = this.teams(), g = derbyGame(T, this.d.team, pid, this.set.diff, nowTime()); this.close(); clearInterval(this.hs); this.sound.stop(); await this.fonts(g); this.match = new Derby(this, { game: g, practice: !!pr, onEnd: s => { this.match.destroy(); this.match = null; const R = this.d.rec, best = s.pts > R.derby; R.derby = Math.max(R.derby, s.pts); R.dhr = Math.max(R.dhr, s.hr); R.far = Math.max(R.far, s.best); this.save(); this.back = () => this.home(); this.sheet('ホームラン競争', `<p class="big-res">${s.pts}点</p><div class="dl">${best && s.pts ? '<p style="text-align:center"><b>自己新記録</b></p>' : ''}<p>本塁打 <b>${s.hr}本</b></p><p>最長飛距離 <b>${s.best}m</b></p><p>最多連発 <b>${s.maxc}</b></p><p>自己最高 <b>${R.derby}点</b></p></div>`, `<button class="btn" data-a="home">ホーム</button><button class="go" data-a="drStart:${pid}:">もう一度</button>`); } }); }
 
   // ---------- 遊び方・設定 ----------
-  howto() { this.back = () => this.home(); this.sheet('遊び方', `<div class="how"><div><b>打つ</b><p>画面のどこでも、指をすべらせるとカーソルが動きます。<strong>離すとスイング</strong>。指を離して待っていたなら、<strong>タップでスイング</strong>です。見送るときは指を置いたままにします。</p><p>黄色い輪は球が来る場所。<strong>輪が重なる瞬間に離す</strong>と芯に当たります。カーソルを球の少し下に置くと打球が上がります。</p></div><div><b>強振・ミート・バント</b><p>強振は打球が伸びるかわりに、カーソルもタイミングの幅も小さくなります。早く振ると引っぱり、遅いと流し打ちです。</p></div><div><b>ねらい球</b><p>「速い球」か「曲がる球」に決めておくと、当たればカーソルが広がり、外れるとせまくなります。%は、その投手がこの試合で投げた割合です。もう一度押すと解除できます。</p></div><div><b>投げる</b><p>球種を選び、画面をなぞって狙いを決めます。「投げる」を長押しすると輪がちぢみ、<strong>重なる瞬間に離す</strong>とベストピッチ。点線は変化の軌道です。打者は最近の6球を覚えています。<strong>同じ球や同じコースを続けると読まれます</strong>。低い球はゴロ、高い球はフライになりやすくなります。</p></div><div><b>守る</b><p>野手は自動で追います。塁のボタンを押すと送球先を選べます。「タップで飛びつく」が出たら、輪が重なる瞬間にタップするとファインプレーになります。</p></div><div><b>走る</b><p>打球中に「すすめ」「とまれ」で指示できます。投球の前に「盗塁」を押すとスタートします。%は成功の目安です。</p></div><div><b>数分だけ遊ぶ</b><p>「勝負どころ」を選ぶと、チャンスとピンチだけ呼び出されます。試合は1打席ごとに自動保存され、いつ閉じても続きから遊べます。</p></div><div><b>パソコンで遊ぶ</b><p>マウスで狙ってクリック、または矢印キーとスペースキー。Z・X・Cで打ち方、数字キーで球種を選べます。</p></div></div>`); }
+  howto() { this.back = () => this.home(); this.sheet('遊び方', `<div class="how"><div><b>打つ</b><p>画面のどこでも、指をすべらせるとカーソルが動きます。<strong>離すとスイング</strong>。指を離して待っていたなら、<strong>タップでスイング</strong>です。見送るときは指を置いたままにします。</p><p>黄色い輪は球が来る場所。<strong>輪が重なる瞬間に離す</strong>と芯に当たります。カーソルを球の少し下に置くと打球が上がります。</p></div><div><b>強振・ミート・バント</b><p>強振は打球が伸びるかわりに、カーソルもタイミングの幅も小さくなります。早く振ると引っぱり、遅いと流し打ちです。</p></div><div><b>ねらい球</b><p>「速い球」か「曲がる球」に決めておくと、当たればカーソルが広がり、外れるとせまくなります。%は、その投手がこの試合で投げた割合です。もう一度押すと解除できます。</p></div><div><b>投げる</b><p>球種を選び、画面をなぞって狙いを決めます。「投げる」を長押しすると輪がちぢみ、<strong>重なる瞬間に離す</strong>とベストピッチ。点線は変化の軌道です。打者は最近の6球を覚えています。<strong>同じ球や同じコースを続けると読まれます</strong>。低い球はゴロ、高い球はフライになりやすくなります。</p></div><div><b>守る</b><p>野手は自動で追います。塁のボタンを押すと送球先を選べます。「タップで飛びつく」が出たら、輪が重なる瞬間にタップするとファインプレーになります。</p></div><div><b>走る</b><p>打球中に「すすめ」「とまれ」で指示できます。投球の前に「盗塁」を押すとスタートします。%は成功の目安です。</p></div><div><b>選手を育てる</b><p>「一番星ロード」には、恋と仲間の物語をじっくり楽しむ<strong>大学編</strong>と、短時間で育てる<strong>高校編</strong>があります。大学編では練習で経験点をため、好きな能力や特性にかえます。街で出会った人とは、デートや贈り物で仲よくなれます。</p></div><div><b>数分だけ遊ぶ</b><p>「勝負どころ」を選ぶと、チャンスとピンチだけ呼び出されます。試合は1打席ごとに自動保存され、いつ閉じても続きから遊べます。</p></div><div><b>パソコンで遊ぶ</b><p>マウスで狙ってクリック、または矢印キーとスペースキー。Z・X・Cで打ち方、数字キーで球種を選べます。</p></div></div>`); }
   settings() {
     this.back = () => this.home(); const s = this.set, r = this.d.rec, R = (id, l) => `<label for="${id}">${l}</label><input id="${id}" type="range" min="0" max="1" step=".05" value="${s[id]}">`; const e = this.sheet('設定', `<div class="set">${R('bgm', '応援・BGM')}${R('se', '効果音')}<span>実況の声</span>${seg('voice', [[1, 'オン'], [0, 'オフ']], s.voice ? 1 : 0)}<span>振動</span>${seg('vibe', [[1, 'オン'], [0, 'オフ']], s.vibe ? 1 : 0)}<span>画質</span>${seg('quality', [['low', '軽い'], ['auto', '自動'], ['high', '高い']], s.quality)}<label for="lag">タイミング</label><input id="lag" type="range" min="-40" max="100" step="10" value="${s.lag || 0}"></div><p class="note" id="ln"></p><p class="note">画質は次に開いたときから変わります。</p><h3>記録</h3><div class="dl"><p>通算 <b>${r.w}勝 ${r.l}敗 ${r.t}分</b></p><p>日本一 <b>${r.champ}回</b>　チーム本塁打 <b>${r.hr}本</b></p><p>ホームラン競争 <b>${r.derby}点</b>　最長 <b>${r.far}m</b></p></div><h3>セーブデータ</h3><p class="note" style="margin-bottom:8px">データはこの端末のブラウザに保存されています。長く遊ばないとブラウザが消すことがあるので、ホーム画面に追加して遊ぶと安心です。機種変更のときは、文字列をコピーして新しい端末で読み込んでください。</p><textarea id="sv" rows="3" aria-label="セーブデータ" placeholder="ここに貼り付けて読み込み"></textarea><div class="segc" style="background:none;padding:0;gap:10px;margin-top:10px"><button class="btn" data-a="exportSave">コピー</button><button class="btn" data-a="importSave">読み込む</button></div><p class="note" id="sm"></p>`);
     for (const k of ['bgm', 'se']) $('#' + k, e).oninput = v => { s[k] = +v.target.value; this.saveSet(); if (k === 'bgm') { if (s.bgm > 0 && !this.sound.cur) this.sound.bgm(); } else this.sound.ui(0); }; const ln = () => { $('#ln', e).textContent = `タイミング ${s.lag > 0 ? '+' : ''}${s.lag || 0}ミリ秒。輪に合わせても「おそい」が続くなら右へ、「はやい」が続くなら左へ動かしてください。`; }; ln(); $('#lag', e).oninput = v => { s.lag = +v.target.value; this.save(); ln(); }; this.onSeg = (k, v) => { s[k] = k === 'quality' ? v : v === '1'; this.save(); if (k === 'voice' && s.voice) this.sound.say('プレイボール'); };
@@ -294,7 +301,7 @@ class App {
 }
 const app = window.app = new App();
 // 球場の広告や胸のロゴは絵として描くので、最初に使う文字だけ書体を先に読む
-Promise.race([document.fonts?.load ? document.fonts.load('40px "Dela Gothic One"', 'カットバセ！ナイン製菓電機まんぷく食堂白球タイムズみなと銀行ーラ飴七回ビルはやて急★0123456789' + TEAMS.map(t => t.city + t.nick).join('')).catch(() => { }) : 0, wait(1800)]).then(async () => { try { app.home(); } catch (e) { console.error(e); try { localStorage.setItem(KEY + '.bak', localStorage.getItem(KEY)); } catch { } Object.assign(app.d, { team: 'sky', season: null, career: null, made: [], orders: {} }); app.home(); } await wait(60); app.booted = true; $('#boot').classList.add('off'); setTimeout(() => $('#boot').remove(), 500); });
+Promise.race([document.fonts?.load ? document.fonts.load('40px "Dela Gothic One"', 'カットバセ！ナイン製菓電機まんぷく食堂白球タイムズみなと銀行ーラ飴七回ビルはやて急★0123456789' + TEAMS.map(t => t.city + t.nick).join('')).catch(() => { }) : 0, wait(1800)]).then(async () => { try { app.home(); } catch (e) { console.error(e); try { localStorage.setItem(KEY + '.bak', localStorage.getItem(KEY)); } catch { } Object.assign(app.d, { team: 'sky', season: null, career: null, campus: null, made: [], orders: {} }); app.home(); } await wait(60); app.booted = true; $('#boot').classList.add('off'); setTimeout(() => $('#boot').remove(), 500); });
 if ('serviceWorker' in navigator && location.protocol === 'https:' && /github\.io$|localhost/.test(location.hostname)) {
   // 新しい版が届いていたら、試合中でないときだけ切り替えて読み直す
   const sw = navigator.serviceWorker, had = !!sw.controller; let done = false; sw.addEventListener('controllerchange', () => { if (had && !done && !app.match) { done = true; location.reload(); } });

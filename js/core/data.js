@@ -35,6 +35,12 @@ export const SKILLS = {
   iron:    { name: '鉄腕',         for: 'P', desc: 'スタミナの減りが遅い' },
   finish:  { name: '決め球',       for: 'P', desc: '2ストライクで球がよく動く' },
   heavy:   { name: '重い球',       for: 'P', desc: '打球が飛びにくい' },
+  // 大学編だけで手に入る特性。投打どちらにも効く
+  data:    { name: 'みなとの予測', for: 'R', desc: '同じ相手との2度目の対戦から力が上がる' },
+  cheer:   { name: 'あかりの声',   for: 'R', desc: '7回以降とチャンス・ピンチで力が上がる' },
+  rhythm:  { name: 'すみれの拍',   for: 'R', desc: 'ミートと制球がいつも安定する' },
+  tool:    { name: 'りんの印',     for: 'R', desc: '打球が伸び、投げては打球を殺す' },
+  star:    { name: '一番星',       for: 'R', desc: '同点か負けている終盤に、だれより輝く' },
 };
 
 export const POS_NAME = { P: '投', C: '捕', '1B': '一', '2B': '二', '3B': '三', SS: '遊', LF: '左', CF: '中', RF: '右', DH: '指' };
